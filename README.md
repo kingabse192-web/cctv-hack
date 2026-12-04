@@ -25,35 +25,34 @@ writes JSON/CSV reports plus a polished single-page dashboard.
 
 - Detects local Wi-Fi/Ethernet interfaces and the default gateway
 - Host discovery with `nmap` (with ARP-table and ping-sweep fallbacks)
-- Offline OUI vendor lookup from nmap's MAC-prefix database
+- Real offline manufacturer lookup from a **bundled 36,000+ entry OUI database** (IEEE-derived), with nmap file fallback
 - Safe TCP checks for HTTP, HTTPS, RTSP, SSH, SMB, RDP, and common CCTV ports
 - Categorises every device as **Router**, **Computer**, **Phone**,
   **Possible CCTV camera**, or **Unknown device**
 - Records why each classification was made (port, vendor, hostname, gateway)
 - Optional Bluetooth LE advertisement scan (`bleak`)
-- **Advanced mode**: mDNS/DNS-SD, SSDP/UPnP, and ONVIF WS-Discovery evidence
-- **Advanced mode**: TLS certificate subject/SAN/issuer fingerprinting
+- **Advanced mode**: mDNS/DNS-SD, SSDP/UPnP, ONVIF WS-Discovery, and NetBIOS naming
+- **Advanced mode**: TLS certificate subject/SAN/issuer and HTTP `<title>` matching
+- Full 1–65535 TCP port mode with bounded timeout/concurrency
+- Automatic comparison with the previous real scan; dashboard rescan button + auto-refresh
 - Explainable **risk scoring** with review hints (RTSP exposure, cleartext management, etc.)
 - **Baseline comparison** and `--watch` mode for change detection
 - Manual default-credential reference from `try.txt` / `try1.txt` (never sent)
 - JSON, CSV, and a responsive, offline HTML dashboard with search/filters
 - Dashboard card/table views, theme switch, top-port chart, and diff panel
 - Optional localhost dashboard server (`--web`)
-- `--demo` mode for a realistic preview without touching a real network
 - Content-Security-Policy hardened dashboard; all device strings rendered safely
 
 ## Quick start
 
 **Easiest way:** run the launcher file in this folder — `TRY_ME.sh` on
 Linux/WSL (`bash TRY_ME.sh`) or `TRY_ME.bat` on Windows (double-click). It
-starts the safe demo dashboard at `http://127.0.0.1:8765/`.
+scans your **real local network** and opens the dashboard at
+`http://127.0.0.1:8765/`.
 
 Or run it manually:
 
 ```bash
-# Preview with sample data (no scanning at all)
-python -m absearch --demo --web
-
 # Scan the detected local network, with confirmation
 python -m absearch
 
@@ -71,8 +70,9 @@ python -m absearch --baseline inventory_reports/scan-.../report.json --yes
 python -m absearch --watch 60 --yes --quiet
 ```
 
-The first command opens the dashboard at `http://127.0.0.1:8765/` and writes
-a timestamped folder under `inventory_reports/`.
+The launcher (`TRY_ME.sh` / `TRY_ME.bat`) runs a real scan and opens the
+dashboard at `http://127.0.0.1:8765/`. Every scan writes a timestamped folder
+under `inventory_reports/` plus a stable `inventory_reports/current/`.
 
 ## Installation
 
@@ -97,7 +97,7 @@ neighbour table, which usually provides MACs for local devices without root.
 ## Usage
 
 ```
-absearch [--demo] [--network CIDR] [--interface NAME]
+absearch [--network CIDR] [--interface NAME]
          [--ports LIST] [--camera-ports | --no-ports]
          [--services | --no-services] [--timeout SEC] [--workers N]
          [--bluetooth | --no-bluetooth] [--bt-timeout SEC]
@@ -111,13 +111,15 @@ Common options:
 
 | Option | Meaning |
 | --- | --- |
-| `--demo` | Use bundled sample devices; no network or Bluetooth scan |
 | `--network` | Scan a specific IPv4 CIDR instead of auto-detecting |
+| `--local-subnet` | Scan only the `/24` containing the detected interface IP |
 | `--interface` | Choose a detected interface by name |
 | `--camera-ports` | Add CCTV ports such as 554, 8000, 8899, 34567, 37777 |
 | `--no-services` | Only check whether ports are open (faster, quieter) |
 | `--bluetooth` / `--no-bluetooth` | Enable or skip BLE advertisement scan |
-| `--deep` | mDNS/SSDP/ONVIF discovery + TLS certificate evidence |
+| `--deep` | mDNS/SSDP/ONVIF/NetBIOS discovery + TLS certificate + HTTP title evidence |
+| `--full-ports` | Scan all 1–65535 TCP ports (slower, bounded timeouts) |
+| `--allow-external` | Scan a network outside your local interfaces (explicit authorization only) |
 | `--discovery-timeout SEC` | Duration of each advanced discovery probe |
 | `--baseline FILE` | Diff this scan against a previous `report.json` |
 | `--watch SEC` | Repeat the scan every SEC seconds (single scan by default) |
@@ -193,7 +195,6 @@ absearch/
   classify.py       five-category heuristic classifier
   cli.py            argparse CLI and orchestration
   credentials.py    safe credential-reference parser
-  demo.py           sample inventory
   discovery.py      mDNS / SSDP / ONVIF passive discovery
   history.py        baseline diff and watch comparison
   models.py         Device/PortInfo/CredentialPair dataclasses
@@ -216,7 +217,8 @@ python -m pytest -q
 ```
 
 The suite covers nmap output parsing, OUI/MAC handling, classification,
-credential parsing, report/CSV generation, HTML escaping, and the demo CLI.
+credential parsing, report/CSV generation, HTML escaping, the rescan API, and
+a full mocked live-pipeline integration test.
 
 ## Publishing to GitHub
 

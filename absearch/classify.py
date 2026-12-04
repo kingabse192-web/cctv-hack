@@ -64,7 +64,8 @@ COMPUTER_HOST_HINTS = (
 
 CAMERA_BANNER_HINTS = (
     "hikvision", "dahua", "reolink", "axis", "rtsp/", "onvif",
-    "ip camera", "network camera", "nvr", "dvr",
+    "ip camera", "network camera", "nvr", "dvr", "tapo", "amcrest",
+    "foscam", "uniview", "cctv", "surveillance", "webcam",
 )
 
 # Port evidence.  A single strong camera port is enough to flag a device as
@@ -120,7 +121,13 @@ def _port_set(device: Device) -> set[int]:
 
 
 def _banner_text(device: Device) -> str:
-    return " ".join(port.banner for port in device.ports if port.banner)
+    parts: list[str] = []
+    for port in device.ports:
+        if port.banner:
+            parts.append(port.banner)
+        if port.metadata:
+            parts.extend(str(value) for value in port.metadata.values())
+    return " ".join(parts)
 
 
 def classify_device(device: Device, gateway_ip: str = "") -> Classification:

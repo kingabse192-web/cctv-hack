@@ -336,12 +336,91 @@ def onvif_probe(timeout: float = 2.5) -> list[DiscoveryHint]:
         sock.close()
 
 
-SOURCES = {"mdns": mdns_probe, "ssdp": ssdp_probe, "onvif": onvif_probe}
+# ---------------------------------------------------------------------------
+# NetBIOS name service (UDP 137) — real hostname discovery
+
+
+def _netbios_encode(name: str) -> bytes:
+    padded = name.ljust(15)[:15].encode("ascii", errors="replace")
+    out = bytearray()
+    for byte in padded:
+        out.append((byte >> 4) + 0x41)
+        out.append((byte & 0x0F) + 0x41)
+    out.append(0x41)
+    out.append(0x41)
+    return bytes(out)
+
+
+def _netbios_decode(data: bytes, offset: int) -> str:
+    if offset >= len(data):
+        return ""
+    length = data[offset]
+    offset += 1
+    raw = data[offset : offset + length]
+    chars: list[str] = []
+    for index in range(0, len(raw) - 1, 2):
+        high = raw[index] - 0x41
+        low = raw[index + 1] - 0x41
+        if 0 <= high <= 15 and 0 <= low <= 15:
+            chars.append(chr((high << 4) | low))
+    return "".join(chars).rstrip("\x00 ").strip()
+
+
+def netbios_probe(timeout: float = 2.5) -> list[DiscoveryHint]:
+    """Ask the local broadcast domain for NetBIOS names (NBSTAT wildcard)."""
+
+    encoded = _netbios_encode("*")
+    question = (
+        struct.pack("!HHHHHH", 0x0000, 0x0000, 1, 0, 0, 0)
+        + bytes([len(encoded)])
+        + encoded
+        + b"\x00"
+        + struct.pack("!HH", 0x0021, 1)
+    )
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    sock.settimeout(0.4)
+    hints: list[DiscoveryHint] = []
+    try:
+        sock.sendto(question, ("255.255.255.255", 137))
+        deadline = time.monotonic() + max(0.5, timeout)
+        while time.monotonic() < deadline:
+            try:
+                data, addr = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if len(data) < 50:
+                continue
+            name = _netbios_decode(data, 50)
+            if not name:
+                continue
+            hints.append(
+                DiscoveryHint(
+                    ip=addr[0],
+                    name=name[:120],
+                    service="netbios",
+                    source="netbios",
+                    details={"workstation": name[:120]},
+                )
+            )
+        return hints
+    finally:
+        sock.close()
+
+
+SOURCES = {
+    "mdns": mdns_probe,
+    "ssdp": ssdp_probe,
+    "onvif": onvif_probe,
+    "netbios": netbios_probe,
+}
 
 
 def discover_hints(
     timeout: float = 2.5,
-    sources: tuple[str, ...] = ("mdns", "ssdp", "onvif"),
+    sources: tuple[str, ...] = ("mdns", "ssdp", "onvif", "netbios"),
 ) -> list[DiscoveryHint]:
     """Run enabled discovery probes and return deduplicated hints."""
 

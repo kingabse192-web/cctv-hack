@@ -201,6 +201,40 @@ def _rtsp_probe(host: str, port: int, timeout: float) -> tuple[str, str]:
     return ("rtsp" if banner.startswith("RTSP/") else "rtsp-ish"), banner
 
 
+def _http_title(host: str, port: int, timeout: float, tls: bool) -> str:
+    """Fetch a tiny HTTP body and extract the HTML <title> (no auth sent)."""
+
+    request = f"GET / HTTP/1.0\r\nHost: {host}\r\nUser-Agent: absearch\r\nConnection: close\r\n\r\n".encode()
+    raw = b""
+    if tls:
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            with context.wrap_socket(sock, server_hostname=host) as tls_sock:
+                tls_sock.sendall(request)
+                while len(raw) < 8192:
+                    chunk = tls_sock.recv(4096)
+                    if not chunk:
+                        break
+                    raw += chunk
+    else:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(request)
+            while len(raw) < 8192:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                raw += chunk
+    text = raw.decode("utf-8", errors="replace")
+    match = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
+    if match:
+        return _safe_snippet(match.group(1), limit=120)
+    return ""
+
+
 def _passive_banner(host: str, port: int, timeout: float) -> str:
     with socket.create_connection((host, port), timeout=timeout) as sock:
         sock.settimeout(min(timeout, 0.6))
@@ -243,6 +277,18 @@ def probe_port(
             # The port is open even if it did not answer our polite probe.
             banner = ""
             service = SERVICE_BY_PORT.get(port, "unknown")
+
+    if (
+        deep
+        and grab_banner
+        and service in {"http", "https", "http-alt", "https-alt", "camera-web"}
+    ):
+        try:
+            title = _http_title(host, port, timeout, tls or port in _TLS_PORTS)
+            if title:
+                metadata["http_title"] = title
+        except (OSError, socket.timeout, ssl.SSLError):
+            pass
 
     return PortInfo(
         port=port,

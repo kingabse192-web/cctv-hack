@@ -5,6 +5,8 @@ from absearch.discovery import (
     _encode_name,
     _parse_mdns_response,
     _parse_onvif_response,
+    _netbios_decode,
+    _netbios_encode,
     discover_hints,
 )
 
@@ -45,6 +47,14 @@ def test_parse_onvif_response_skips_anonymous_address():
     assert hint.name == "Front Door IPC"
     assert hint.service == "onvif"
     assert hint.details["vendor"] == "Hikvision"
+
+
+def test_netbios_name_round_trip():
+    encoded = _netbios_encode("DESKTOP-ABC")
+    header = struct.pack("!HHHHHH", 0, 0, 1, 0, 0, 0)
+    question = bytes([len(encoded)]) + encoded + b"\x00" + struct.pack("!HH", 0x21, 1)
+    answer = bytes([len(encoded)]) + encoded + b"\x00"
+    assert _netbios_decode(header + question + answer, 50) == "DESKTOP-ABC"
 
 
 def test_discover_hints_deduplicates(monkeypatch):

@@ -3,7 +3,7 @@ import io
 import json
 
 from absearch.bluetooth import BluetoothDevice, BluetoothScan
-from absearch.demo import demo_bluetooth, demo_devices
+from tests.fixtures import sample_bluetooth, sample_devices
 from absearch.models import Device
 from absearch.report import (
     SCHEMA,
@@ -22,9 +22,9 @@ def make_report():
         network="192.168.1.0/24",
         interface="wlan0",
         gateway="192.168.1.1",
-        devices=demo_devices(),
-        bluetooth=BluetoothScan(devices=demo_bluetooth(), supported=True),
-        mode="demo",
+        devices=sample_devices(),
+        bluetooth=BluetoothScan(devices=sample_bluetooth(), supported=True),
+        mode="live",
     )
 
 
@@ -35,7 +35,7 @@ def test_build_report_summary_and_safety():
     assert report["summary"]["cameras"] == 2
     assert report["safety"]["credential_attempts"] == 0
     assert report["safety"]["stream_access"] is False
-    assert report["meta"]["mode"] == "demo"
+    assert report["meta"]["mode"] == "live"
 
 
 def test_write_reports_and_reload(tmp_path):
@@ -50,7 +50,7 @@ def test_write_reports_and_reload(tmp_path):
     assert rows[0]["ip"] == "192.168.1.1"
     html_text = paths["html"].read_text(encoding="utf-8")
     assert "AB Search" in html_text
-    assert "Demo data" in html_text
+    assert "Live scan" in html_text
     assert "report.json" in html_text
 
 

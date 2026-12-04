@@ -12,11 +12,13 @@ AB Search takes an inventory of a local Wi-Fi/Ethernet network:
 
 1. Detects your active network interface and default gateway.
 2. Discovers hosts with `nmap` (or ARP/ping fallback).
-3. Resolves IP, MAC, hostname, and vendor (offline OUI database).
-4. Checks common TCP ports and politely identifies services.
+3. Resolves IP, MAC, hostname (reverse DNS / NetBIOS / mDNS), and vendor from
+   a bundled real OUI database (36,000+ IEEE-derived entries).
+4. Checks common TCP ports (or the full 1–65535 range) and identifies services,
+   banners, TLS certificates, and HTTP page titles.
 5. Categorises each device as **Router**, **Computer**, **Phone**,
-   **Possible CCTV camera**, or **Unknown device**.
-6. Optionally discovers cameras and services with ONVIF, mDNS, and SSDP.
+   **Possible CCTV camera**, or **Unknown device**, with confidence and reasons.
+6. Optionally discovers cameras and services with ONVIF, mDNS, SSDP, and NetBIOS.
 7. Writes JSON, CSV, and a beautiful offline HTML dashboard.
 8. Never sends credentials, never brute-forces, never opens a camera stream.
 
@@ -49,20 +51,21 @@ pip install -e '.[bluetooth,ui]'
 
 ---
 
-## 4. First run — completely safe demo
+## 4. First run — real scan
 
 **Easiest:** in the project folder, run `TRY_ME.sh` (Linux/WSL/macOS) or
-double-click `TRY_ME.bat` (Windows). Both start the demo automatically.
+double-click `TRY_ME.bat` (Windows). Both scan your **real local network** and
+open the dashboard at `http://127.0.0.1:8765/`. Press `Ctrl+C` in the terminal
+to stop the server.
 
 Manually:
 
 ```bash
-python -m absearch --demo --web
+python -m absearch --yes --web
 ```
 
-This uses built-in sample data. It does **not** scan your network or Bluetooth.
-A browser opens at `http://127.0.0.1:8765/` with the dashboard. Press `Ctrl+C`
-in the terminal to stop the server.
+There is no demo or placeholder mode. Every result comes from real ARP,
+nmap, DNS/mDNS/NetBIOS/ONVIF, and TCP probing.
 
 ---
 
@@ -137,6 +140,9 @@ Open `inventory_reports/scan-*/index.html` directly, or start it with `--web`.
 - **Detail panel** — confidence, evidence, ports, TLS details, web links,
   copyable RTSP URL, and the credential reference
 - **Theme button** — switch light/dark; your choice is remembered
+- **↻ Rescan button** — runs a real rescan of the saved local subnet through
+  the local server's API; **Auto-refresh 30s** reloads the page periodically
+- **Changes since baseline** — automatic diff with the previous scan
 - **JSON / CSV buttons** — download the raw report
 
 Everything is offline: no CDN, no fonts, no tracking, no external requests.

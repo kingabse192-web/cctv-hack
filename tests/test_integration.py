@@ -65,3 +65,42 @@ def test_full_live_pipeline_with_mocked_io(tmp_path, monkeypatch):
     assert by_ip["192.0.2.1"]["is_gateway"] is True
     assert (paths[0].parent / "index.html").exists()
     assert (paths[0].parent / "devices.csv").exists()
+
+
+def test_baseline_diff_with_mocked_io(tmp_path, monkeypatch):
+    from absearch.bluetooth import BluetoothScan
+    from absearch.report import build_report
+    from tests.fixtures import sample_bluetooth, sample_devices
+
+    baseline = build_report(
+        network="192.168.1.0/24",
+        devices=sample_devices(),
+        bluetooth=BluetoothScan(devices=sample_bluetooth(), supported=True),
+    )
+    baseline["devices"] = [d for d in baseline["devices"] if d["ip"] != "192.168.1.90"]
+    baseline_path = tmp_path / "baseline.json"
+    baseline_path.write_text(json.dumps(baseline), encoding="utf-8")
+
+    hosts = [
+        HostRecord(ip="192.168.1.1", hostname="router", vendor="TP-Link"),
+        HostRecord(ip="192.168.1.90", hostname="new-device"),
+    ]
+    monkeypatch.setattr(net, "gateway_for_network", lambda *a, **k: "192.168.1.1")
+    monkeypatch.setattr(cli, "discover_hosts", lambda *a, **k: hosts)
+    monkeypatch.setattr(cli, "probe_ports", lambda *a, **k: {})
+    monkeypatch.setattr(cli, "scan_bluetooth", lambda *a, **k: BluetoothScan(supported=False))
+    monkeypatch.setattr(cli, "discover_hints", lambda *a, **k: [])
+    monkeypatch.setattr(cli, "detect_interfaces", lambda *a, **k: [Interface(
+        name="eth0", ip="192.168.1.10", netmask="255.255.255.0",
+        cidr="192.168.1.0/24", is_up=True, gateway="192.168.1.1",
+    )])
+
+    out = tmp_path / "reports"
+    code = cli.main([
+        "--network", "192.168.1.0/24", "--yes", "--no-open", "--no-color",
+        "--quiet", "--baseline", str(baseline_path), "--output", str(out),
+    ])
+    assert code == 0
+    report = json.loads(next(out.glob("scan-*/report.json")).read_text())
+    assert report["diff"]["summary"]["new"] == 1
+    assert report["diff"]["new"][0]["ip"] == "192.168.1.90"

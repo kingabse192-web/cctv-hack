@@ -209,14 +209,14 @@ def render_dashboard(report: dict[str, Any]) -> str:
     template = _template_text()
     meta = report.get("meta", {})
     mode = str(meta.get("mode", "live"))
-    title = "AB Search — Demo inventory" if mode == "demo" else "AB Search — Network inventory"
+    title = "AB Search — Network inventory"
     payload = safe_json(report, indent=None)
     # Replace the small placeholders first: if a device hostname happened to
     # contain one of those tokens, replacing it after the JSON was embedded
     # could corrupt the report payload.
     return (
         template.replace("__PAGE_TITLE__", html.escape(title))
-        .replace("__MODE_BADGE__", "Demo data" if mode == "demo" else "Live scan")
+        .replace("__MODE_BADGE__", "Live scan")
         .replace("__REPORT_JSON__", payload)
     )
 

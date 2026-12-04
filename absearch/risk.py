@@ -47,7 +47,7 @@ def assess(device: Device) -> RiskAssessment:
             findings.append(f"{service} ({port}) is cleartext or legacy management")
         elif port in _RTSP:
             score += 30
-            findings.append(f"RTSP stream endpoint exposed on {port}")
+            findings.append(f"RTSP endpoint exposed on {port} (authentication not tested)")
         elif port in _CAMERA_MGMT:
             score += 25
             findings.append(f"camera management/service port {port} is open")
@@ -71,6 +71,19 @@ def assess(device: Device) -> RiskAssessment:
             f"factory-default credentials are documented for "
             f"'{device.credential_vendor}' (manual review only)"
         )
+
+    if 80 in open_ports or 8080 in open_ports:
+        if not ({443, 8443} & set(open_ports)):
+            score += 10
+            findings.append("HTTP-only management interface (no HTTPS observed)")
+
+    if not device.vendor:
+        score += 10
+        findings.append("manufacturer could not be resolved from MAC/hostname")
+
+    if not device.hostname:
+        score += 5
+        findings.append("no hostname resolved (harder to identify later)")
 
     if len(open_ports) >= 8:
         score += 8

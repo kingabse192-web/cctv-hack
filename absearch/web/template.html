@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>__PAGE_TITLE__</title>
 <style>
   :root {
@@ -248,6 +248,8 @@
   .toggle input { accent-color: var(--brand); width: 15px; height: 15px; }
 
   .result-line { padding: 0 28px 12px; font-size: 0.78rem; color: var(--muted); }
+  .scan-status { margin: 0 28px 14px; padding: 9px 12px; border-radius: 8px; background: var(--brand-soft); border-left: 3px solid var(--brand); font-size: 0.8rem; color: var(--ink); }
+  .scan-status[hidden] { display: none; }
   .workspace {
     display: grid;
     grid-template-columns: minmax(0, 1.35fr) minmax(330px, 0.82fr);
@@ -471,6 +473,7 @@
     .hero { padding: 28px 16px 22px; }
     .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .toolbar, .result-line, .workspace { padding-left: 16px; padding-right: 16px; }
+    .scan-status { margin-left: 16px; margin-right: 16px; }
     .ports-overview, .diff-panel { margin-left: 16px; margin-right: 16px; }
     footer { padding: 18px 16px 24px; }
     .device-card { grid-template-columns: 4px minmax(0, 1fr) 26px; }
@@ -494,6 +497,7 @@
   </div>
   <span class="mode-badge" id="mode-badge">__MODE_BADGE__</span>
   <div class="actions">
+    <button class="btn btn-sm btn-primary" id="rescan" type="button" title="Run a real rescan of the saved local subnet">↻ Rescan</button>
     <button class="btn btn-sm theme-toggle" id="theme-toggle" type="button" aria-label="Toggle colour theme">◐ Theme</button>
     <a class="btn btn-sm" href="report.json" download="absearch-report.json">JSON</a>
     <a class="btn btn-sm" href="devices.csv" download="absearch-devices.csv">CSV</a>
@@ -528,6 +532,7 @@
     </label>
     <div class="chips" id="filters" aria-label="Category filters"></div>
     <label class="toggle"><input type="checkbox" id="only-cameras"> Cameras only</label>
+    <label class="toggle"><input type="checkbox" id="auto-refresh"> Auto-refresh 30s</label>
     <select class="sort" id="sort" aria-label="Sort devices">
       <option value="ip">Sort: IP address</option>
       <option value="category">Sort: category</option>
@@ -543,6 +548,7 @@
   </section>
 
   <p class="result-line" id="result-line" aria-live="polite"></p>
+  <p class="scan-status" id="scan-status" hidden aria-live="polite"></p>
 
   <section class="workspace">
     <div class="device-list" id="device-list"></div>
@@ -677,9 +683,7 @@
       : "report";
     const options = meta.options || {};
     byId("footer-meta").textContent = "AB Search v" + (meta.version || "1.0") + " · " +
-      (meta.mode === "demo" ? "demonstration data" : "local scan") +
-      (options.deep ? " · advanced discovery" : "");
-    if (meta.mode === "demo") byId("mode-badge").textContent = "Demo data";
+      "real local scan" + (options.deep ? " · advanced discovery" : "");
   }
 
   function renderSummary() {
@@ -971,8 +975,9 @@
     fill.style.width = Math.max(2, Math.min(100, Math.round(confidence * 100))) + "%";
     bar.appendChild(fill);
     body.appendChild(bar);
+    const level = confidence >= 0.8 ? "high" : confidence >= 0.5 ? "medium" : "low";
     const label = make("div", "confidence-label");
-    label.appendChild(make("span", null, "Heuristic score"));
+    label.appendChild(make("span", null, "Heuristic score · " + level + " confidence"));
     label.appendChild(make("span", null, Math.round(confidence * 100) + "%"));
     body.appendChild(label);
     if ((device.notes || []).length) {
@@ -1130,6 +1135,42 @@
       });
     }
   });
+  let refreshTimer = null;
+  function setStatus(text) {
+    const node = byId("scan-status");
+    node.textContent = text;
+    node.hidden = !text;
+  }
+  function pollScanStatus() {
+    fetch("/api/status").then(function (response) { return response.json(); })
+      .then(function (status) {
+        if (status.running) {
+          setStatus("Real scan in progress — " + (status.message || "working…"));
+          setTimeout(pollScanStatus, 1000);
+        } else {
+          setStatus(status.error ? ("Scan error: " + status.error) : (status.message || "Scan complete"));
+          if (!status.error) setTimeout(function () { location.reload(); }, 900);
+        }
+      })
+      .catch(function () { setStatus("Status API unavailable (open the page through --web)."); });
+  }
+  byId("rescan").addEventListener("click", function () {
+    fetch("/api/rescan", { method: "POST" })
+      .then(function (response) { return response.json(); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.error || "rescan failed");
+        setStatus("Real scan started — this checks your live network.");
+        pollScanStatus();
+      })
+      .catch(function (error) {
+        setStatus("Rescan unavailable: " + error.message + " (use --web from the local server).");
+      });
+  });
+  byId("auto-refresh").addEventListener("change", function (event) {
+    if (event.target.checked) refreshTimer = setInterval(function () { location.reload(); }, 30000);
+    else if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+  });
+
   document.addEventListener("keydown", function (event) {
     if (event.key === "/" && document.activeElement !== byId("search")) {
       event.preventDefault(); byId("search").focus();

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -14,7 +15,6 @@ from .banner import print_banner
 from .bluetooth import BluetoothScan, scan_bluetooth
 from .classify import apply_classification, category_slug
 from .credentials import load_credential_store
-from .demo import DEMO_GATEWAY, DEMO_INTERFACE, DEMO_NETWORK, demo_bluetooth, demo_devices
 from .discovery import discover_hints, hints_by_ip
 from .history import compare_reports, format_diff, load_baseline
 from .models import Device
@@ -26,7 +26,13 @@ from .net import (
     parse_network,
 )
 from .oui import clean_vendor
-from .report import build_report, print_report_paths, report_path, write_reports
+from .report import (
+    build_report,
+    load_report,
+    print_report_paths,
+    report_path,
+    write_reports,
+)
 from .services import (
     CAMERA_PORTS,
     COMMON_PORTS,
@@ -48,8 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "examples:\n"
-            "  absearch --demo --web          # safe demo dashboard\n"
             "  absearch --yes                 # scan detected LAN without prompts\n"
+            "  absearch --yes --web           # real scan + dashboard in browser\n"
             "  absearch --network 192.168.1.0/24 --services --open\n"
             "  absearch --deep --camera-ports --yes     # ONVIF/mDNS + TLS evidence\n"
             "  absearch --baseline reports/old/report.json --yes\n"
@@ -57,10 +63,13 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--version", action="version", version=f"AB Search {__version__}")
-    parser.add_argument("--demo", action="store_true", help="use sample data; performs no scan")
     parser.add_argument("--network", metavar="CIDR", help="IPv4 network to scan (default: detect)")
+    parser.add_argument("--local-subnet", action="store_true",
+                        help="scan the /24 containing the detected interface IP (safer for large DHCP scopes)")
     parser.add_argument("--interface", metavar="NAME", help="network interface to use")
     parser.add_argument("--ports", metavar="LIST", help="TCP ports: 22,80,8000-8010")
+    parser.add_argument("--full-ports", action="store_true",
+                        help="scan the full 1-65535 TCP range (slow; use with care)")
     parser.add_argument("--camera-ports", action="store_true", help="include common CCTV ports")
     parser.add_argument("--no-ports", action="store_true", help="skip TCP port checks")
     service_group = parser.add_mutually_exclusive_group()
@@ -97,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="interactively open a device management page")
     parser.add_argument("--yes", action="store_true", help="confirm authorization without a prompt")
     parser.add_argument("--allow-public", action="store_true", help="allow a non-private network (use with care)")
+    parser.add_argument("--allow-external", action="store_true",
+                        help="allow a network that does not overlap any local interface (not recommended)")
     parser.add_argument("--allow-large", action="store_true", help="allow networks with more than 1024 hosts")
     parser.add_argument("--max-hosts", type=int, default=1024, help="refuse larger networks (default: 1024)")
     parser.add_argument("--credentials", action="append", default=[], metavar="FILE",
@@ -122,9 +133,7 @@ def _say(text: str, console=None, style: str = "") -> None:
         print(text)
 
 
-def require_authorization(assume_yes: bool, demo: bool, console=None) -> bool:
-    if demo:
-        return True
+def require_authorization(assume_yes: bool, console=None) -> bool:
     _say(
         "Authorized use only: scan networks and devices you own or are "
         "explicitly permitted to test.",
@@ -144,6 +153,18 @@ def _select_network(args, console=None):
     if args.network:
         network = parse_network(args.network)
         gateway = ""
+        if not args.allow_external:
+            local_networks = [
+                parse_network(interface.cidr) for interface in detect_interfaces()
+            ]
+            if local_networks and not any(
+                network.overlaps(local) for local in local_networks
+            ):
+                raise ValueError(
+                    f"Network {network} does not overlap any local interface. "
+                    "Only scan your own local subnet; pass --allow-external only "
+                    "for an explicitly authorized external range."
+                )
     else:
         interfaces = detect_interfaces()
         if not interfaces and not args.interface:
@@ -157,7 +178,9 @@ def _select_network(args, console=None):
                 marker = "*" if interface.gateway else " "
                 _say(f"  {marker} {interface.display}", console)
         interface = choose_interface(interfaces, args.interface or "")
-        network = parse_network(interface.cidr)
+        network = parse_network(
+            f"{interface.ip}/24" if args.local_subnet else interface.cidr
+        )
         gateway = interface.gateway
 
     from .net import gateway_for_network
@@ -182,6 +205,8 @@ def _select_network(args, console=None):
 def _selected_ports(args) -> list[int]:
     if args.no_ports:
         return []
+    if args.full_ports:
+        return list(range(1, 65536))
     if args.ports:
         ports = set(split_ports(args.ports))
     else:
@@ -342,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.quiet:
         print_banner(console=console, color=not args.no_color)
 
-    if not require_authorization(args.yes, args.demo, console):
+    if not require_authorization(args.yes, console):
         _say("Authorization not confirmed. Nothing was scanned.", console, "red")
         return 2
 
@@ -364,11 +389,7 @@ def main(argv: list[str] | None = None) -> int:
             _say(f"Error: could not load baseline: {exc}", console, "red")
             return 2
 
-    authorization = (
-        "demo data — no scan"
-        if args.demo
-        else ("confirmed by operator" if args.yes else "confirmed interactively")
-    )
+    authorization = "confirmed by operator" if args.yes else "confirmed interactively"
     options = {
         "ports_scanned": _selected_ports(args),
         "service_banners": args.services and not args.no_ports,
@@ -392,38 +413,60 @@ def main(argv: list[str] | None = None) -> int:
             bluetooth=bluetooth,
             credential_store=store,
             authorization=authorization,
-            mode="demo" if args.demo else "live",
+            mode="live",
             options=options,
         )
         diff = None
         if previous is not None:
             diff = compare_reports(previous, report)
             report["diff"] = diff
-        output_dir = report_path(Path(args.output).expanduser())
+
+        base = Path(args.output).expanduser()
+        output_dir = report_path(base)
         paths = write_reports(report, output_dir, formats=formats)
+
+        # Stable directory for the live web dashboard + rescan API.
+        current = base / "current"
+        write_reports(report, current, formats=formats)
+        config = {
+            "network": str(network),
+            "gateway": gateway or "",
+            "interface": interface_name,
+            "full_ports": args.full_ports,
+            "ports": [] if args.full_ports else _selected_ports(args),
+            "camera_ports": args.camera_ports,
+            "services": args.services,
+            "no_ports": args.no_ports,
+            "deep": args.deep,
+            "discovery_timeout": args.discovery_timeout,
+            "bluetooth": args.bluetooth,
+            "bt_timeout": args.bt_timeout,
+            "timeout": args.timeout,
+            "workers": args.workers,
+            "credentials": args.credentials,
+            "output": str(base),
+            "formats": list(formats),
+        }
+        (current / "scan-config.json").write_text(
+            json.dumps(config, indent=2) + "\n", encoding="utf-8"
+        )
+        (base / "latest.json").write_text(
+            json.dumps(
+                {
+                    "path": str(output_dir),
+                    "generated_at": report["meta"]["generated_at"],
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
         _print_devices(devices, console)
         print_report_paths(paths)
         if diff is not None and not args.quiet:
             _say("\n" + format_diff(diff), console, "bold")
         return report, output_dir
-
-    if args.demo:
-        network = parse_network(DEMO_NETWORK)
-        gateway = DEMO_GATEWAY
-        devices = demo_devices()
-        bluetooth = BluetoothScan(devices=demo_bluetooth(), supported=True)
-        if not args.quiet:
-            _say(
-                "Demo mode: using sample devices. No network or Bluetooth scan was performed.",
-                console,
-                "bold green",
-            )
-        report, output_dir = emit(devices, bluetooth, network, gateway, DEMO_INTERFACE, baseline)
-        if serve_web:
-            from .web import serve_report
-
-            serve_report(output_dir, port=args.web_port, open_browser=not args.no_open)
-        return 0
 
     try:
         network, gateway = _select_network(args, console)
@@ -440,6 +483,19 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     previous = baseline
+    if previous is None:
+        # Compare with the most recent earlier scan automatically so the
+        # dashboard shows a diff from the second scan onward.
+        base = Path(args.output).expanduser()
+        candidates = sorted(
+            base.glob("scan-*/report.json"), key=lambda path: path.stat().st_mtime
+        )
+        if candidates:
+            try:
+                previous = load_report(candidates[-1])
+            except (OSError, ValueError):
+                previous = None
+
     first = True
     while True:
         try:
@@ -463,7 +519,11 @@ def main(argv: list[str] | None = None) -> int:
         if first and serve_web:
             from .web import serve_report
 
-            serve_report(output_dir, port=args.web_port, open_browser=not args.no_open)
+            serve_report(
+                Path(args.output).expanduser() / "current",
+                port=args.web_port,
+                open_browser=not args.no_open,
+            )
             return 0
 
         if first and not args.no_open:

@@ -87,7 +87,7 @@ _BUILTIN: dict[str, str] = {
 }
 
 # A few commonly seen prefixes that are not necessarily in the fallback table
-# but should still be recognised in a demo or a very small installation.
+# but should still be recognised on a minimal installation.
 _VENDOR_ALIASES = {
     "hewlett packard": "HP",
     "hp": "HP",
@@ -109,7 +109,10 @@ _VENDOR_ALIASES = {
     "lenovo": "Lenovo",
 }
 
+_PACKAGE_OUI = Path(__file__).resolve().parent / "data" / "oui.txt"
+
 _SEARCH_PATHS = (
+    _PACKAGE_OUI,
     Path("/usr/share/nmap/nmap-mac-prefixes"),
     Path("/usr/share/ieee-data/oui.txt"),
     Path("/var/lib/ieee-data/oui.txt"),
@@ -210,8 +213,8 @@ class OUILookup:
         for path in self.paths:
             if path.is_file():
                 table.update(self._load_file(path))
-        # The fallback is authoritative for its few entries; it keeps demo
-        # data stable even if a local database is incomplete.
+        # The fallback is authoritative for its few entries; it keeps common
+        # vendors resolvable even if a local database is incomplete.
         for prefix, vendor in _BUILTIN.items():
             table.setdefault(prefix, vendor)
         self._table = table

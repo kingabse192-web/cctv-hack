@@ -57,8 +57,8 @@ and writes a self-contained HTML dashboard — without ever logging in.
 ## 3. Each stage in detail
 
 ### CLI and authorization (`absearch/cli.py`)
-- `build_parser()` defines all flags; `--demo` and `--yes` are the safe
-  automation paths.
+- `build_parser()` defines all flags; `--yes` is the non-interactive
+  authorization path. There is no demo or sample-data mode.
 - `require_authorization()` refuses to scan until the operator types
   `I AUTHORIZE` (or passes `--yes` / sets `AUTHORIZED=1`).
 - `--watch` reuses the same scan function in a loop and diffs against the
@@ -102,6 +102,7 @@ All three are standard, authentication-free discovery protocols:
 | mDNS/DNS-SD | UDP 5353 | PTR/SRV/TXT/A records for advertised services |
 | SSDP/UPnP | UDP 1900 | `SERVER`, `ST`, `USN`, `LOCATION` headers from M-SEARCH replies |
 | ONVIF WS-Discovery | UDP 3702 | SOAP `ProbeMatches`: endpoint address, friendly name, manufacturer |
+| NetBIOS NS | UDP 137 | Wildcard NBSTAT response → real workstation name |
 
 A minimal DNS packet encoder/parser is implemented in-house, so no extra
 dependency is needed. `discover_hints()` runs the probes concurrently,
@@ -158,6 +159,13 @@ so watch mode never overwrites an earlier report.
   validated against `http(s)://` and `rtsp://`. A Content-Security-Policy meta
   tag blocks external requests.
 - No CDN, no external fonts, no analytics — the file works from `file://`.
+- Live scans also write a stable `inventory_reports/current/` directory and a
+  `scan-config.json`. The localhost server exposes `/api/report`,
+  `/api/status`, and `/api/rescan`, so the dashboard's Rescan button runs the
+  real scanner again and reloads with the new results.
+- If no `--baseline` is given, the most recent earlier scan in the output
+  folder is used automatically, so the diff panel works from the second scan
+  onward.
 
 ## 4. Safety boundaries
 
@@ -186,7 +194,11 @@ serialise to plain dictionaries for JSON/CSV/HTML.
   tests.
 - `test_report.py` injects hostile hostnames like
   `<img src=x onerror=alert(1)>` and asserts they are escaped.
-- `test_cli.py` runs the whole demo pipeline and verifies report files.
+- `test_web.py` POSTs to `/api/rescan` with a mocked `cli.main` to verify the
+  dashboard's rescan button really triggers a scan.
+- `test_integration.py` runs the full live pipeline with all network I/O mocked.
+- `test_cli.py` checks argument handling, subnet enforcement, and refusal
+  without authorization.
 - `node --check` is used during development on the embedded dashboard JS.
 
 ## 7. Extension points

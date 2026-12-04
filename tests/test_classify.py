@@ -1,10 +1,10 @@
 from absearch.classify import CAMERA, COMPUTER, PHONE, ROUTER, UNKNOWN, classify_device
-from absearch.demo import DEMO_GATEWAY, demo_devices
+from tests.fixtures import SAMPLE_GATEWAY, sample_devices
 from absearch.models import Device, PortInfo
 
 
-def test_demo_devices_are_classified():
-    devices = {device.ip: device for device in demo_devices()}
+def test_sample_devices_are_classified():
+    devices = {device.ip: device for device in sample_devices()}
     assert devices["192.168.1.1"].category == ROUTER
     assert devices["192.168.1.1"].is_gateway is True
     assert devices["192.168.1.64"].category == CAMERA

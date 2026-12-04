@@ -13,11 +13,12 @@ def test_risk_for_camera_with_rtsp_is_high():
     assert any("RTSP" in finding for finding in result.findings)
 
 
-def test_risk_for_quiet_device_is_info():
+def test_risk_for_quiet_device_is_low_with_identification_warnings():
     result = assess(Device(ip="192.0.2.9", category="Unknown device"))
-    assert result.level == "Info"
-    assert result.score == 0
-    assert result.findings
+    assert result.level == "Low"
+    assert result.score == 15
+    assert any("manufacturer" in finding for finding in result.findings)
+    assert any("hostname" in finding for finding in result.findings)
 
 
 def test_risk_counts():

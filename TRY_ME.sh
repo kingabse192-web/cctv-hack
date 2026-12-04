@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AB Search 😊 — safe demo launcher (Linux / WSL / macOS)
+# AB Search 😊 — real local-network scan launcher (Linux / WSL / macOS)
 # Double-click is not needed: open a terminal and run:
 #   bash /home/ab/cctv/TRY_ME.sh
 set -e
@@ -13,8 +13,8 @@ if ! python3 -c 'import absearch' 2>/dev/null; then
   python3 -m pip install -e . --quiet
 fi
 echo
-echo "Starting SAFE demo dashboard..."
+echo "Scanning YOUR real local network (authorized use only)..."
 echo "Open this address in your browser: http://127.0.0.1:8765/"
 echo "Press Ctrl+C in this window to stop."
 echo
-python3 -m absearch --demo --web
+python3 -m absearch --local-subnet --yes --web
