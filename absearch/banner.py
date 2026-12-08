@@ -13,6 +13,17 @@ import sys
 
 from . import __version__
 
+
+def _ascii_fallback(text: str) -> str:
+    """Convert Unicode box drawing to CP437/CP1252-safe plain ASCII."""
+
+    table = {
+        "█": "#", "╔": "+", "╗": "+", "╚": "+", "╝": "+",
+        "═": "-", "║": "|", "─": "-", "│": "|", "├": "+",
+        "└": "+", "┌": "+", "┐": "+", "┘": "+",
+    }
+    return "".join(table.get(char, char if ord(char) < 128 else "*") for char in text)
+
 # A compact, six-row block font.  Every glyph is exactly eight columns wide
 # so the wordmark stays aligned when it is printed in a monospace terminal.
 _GLYPHS: dict[str, list[str]] = {
@@ -102,6 +113,13 @@ def banner_text(word: str = "AB SEARCH") -> str:
     return "\n".join(banner_lines(word))
 
 
+def _safe_print(text: str) -> None:
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        print(_ascii_fallback(text))
+
+
 def supports_color(stream=None) -> bool:
     stream = stream or sys.stdout
     if os.environ.get("NO_COLOR"):
@@ -127,7 +145,10 @@ def print_banner(console=None, color: bool | None = None, show_tagline: bool = T
 
     text = banner_text()
     if console is not None and color:
-        console.print(text, style=f"bold {BRAND_RED}", highlight=False)
+        try:
+            console.print(text, style=f"bold {BRAND_RED}", highlight=False)
+        except UnicodeEncodeError:
+            console.print(_ascii_fallback(text), style=f"bold {BRAND_RED}", highlight=False)
         if show_tagline:
             console.print(
                 f"  [dim]authorized local-network + CCTV inventory[/dim]  "
@@ -142,7 +163,10 @@ def print_banner(console=None, color: bool | None = None, show_tagline: bool = T
         red = "\033[1;31m"
         reset = "\033[0m"
         dim = "\033[2m"
-        print(f"{red}{text}{reset}")
+        try:
+            print(f"{red}{text}{reset}")
+        except UnicodeEncodeError:
+            print(f"{red}{_ascii_fallback(text)}{reset}")
         if show_tagline:
             print(
                 f"  {dim}authorized local-network + CCTV inventory  "
@@ -153,7 +177,7 @@ def print_banner(console=None, color: bool | None = None, show_tagline: bool = T
             )
         return
 
-    print(text)
+    _safe_print(text)
     if show_tagline:
         print(f"  authorized local-network + CCTV inventory  v{__version__}")
         print("  No login attempts. No camera streams. Authorized networks only.")

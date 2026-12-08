@@ -39,6 +39,17 @@ def test_compare_reports_detects_changes():
     assert "1 new" in text and "+ 192.0.2.40" in text
 
 
+def test_network_and_broadcast_pseudo_devices_are_ignored_in_diff():
+    meta = {"network": "192.0.2.0/24"}
+    previous = report([device("192.0.2.0"), device("192.0.2.255"), device("192.0.2.1")])
+    previous["meta"].update(meta)
+    current = report([device("192.0.2.1")])
+    current["meta"].update(meta)
+    diff = compare_reports(previous, current)
+    assert diff["missing"] == []
+    assert diff["new"] == []
+
+
 def test_ip_change_and_new_risk_warnings():
     before = device("192.0.2.10", hostname="cam")
     before.update({"mac": "4C:BD:8F:AA:10:20", "risk": {"level": "Info", "score": 0, "findings": []}})
@@ -57,7 +68,7 @@ def test_ip_change_and_new_risk_warnings():
     assert risk["level_after"] == "High"
     assert diff["summary"]["new_risk_warnings"] == 1
     rendered = format_diff(diff)
-    assert "IP 192.0.2.10 → 192.0.2.77" in rendered
+    assert "IP 192.0.2.10 -> 192.0.2.77" in rendered
     assert "NEW RISK" in rendered
 
 

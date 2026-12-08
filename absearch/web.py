@@ -232,7 +232,7 @@ def serve_report(
             print("  Option B: run that script with -Method mirrored, then `wsl --shutdown`.")
             print("  No login/credentials are needed for this local read-only dashboard.")
     else:
-        print("(offline, localhost only — press Ctrl+C to stop)")
+        print("(offline, localhost only - press Ctrl+C to stop)")
     if open_browser:
         try:
             webbrowser.open(url)

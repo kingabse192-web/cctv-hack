@@ -12,7 +12,7 @@ import webbrowser
 from pathlib import Path
 
 from . import __version__
-from .banner import print_banner
+from .banner import _ascii_fallback, print_banner
 from .bluetooth import BluetoothScan, scan_bluetooth
 from .classify import apply_classification, category_slug
 from .credentials import load_credential_store
@@ -133,9 +133,15 @@ def _console(no_color: bool = False):
 
 def _say(text: str, console=None, style: str = "") -> None:
     if console is not None:
-        console.print(text, style=style or None)
+        try:
+            console.print(text, style=style or None)
+        except UnicodeEncodeError:
+            console.print(_ascii_fallback(text), style=style or None)
     else:
-        print(text)
+        try:
+            print(text)
+        except UnicodeEncodeError:
+            print(_ascii_fallback(text))
 
 
 def require_authorization(assume_yes: bool, console=None) -> bool:
@@ -250,7 +256,7 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
     if args.deep:
         if not args.quiet:
             _say(
-                "Running advanced discovery (mDNS, SSDP, ONVIF, NetBIOS)…",
+                "Running advanced discovery (mDNS, SSDP, ONVIF, NetBIOS)...",
                 console,
                 "dim",
             )
@@ -279,7 +285,7 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
     if devices and ports:
         if not args.quiet:
             _say(
-                f"Checking {len(ports)} TCP ports on {len(devices)} device(s)…",
+                f"Checking {len(ports)} TCP ports on {len(devices)} device(s)...",
                 console,
                 "dim",
             )
@@ -342,11 +348,11 @@ def _print_devices(devices: list[Device], console=None) -> None:
                 table.add_row(
                     short_category.get(category_slug(device.category), device.category),
                     device.ip,
-                    device.hostname or "—",
-                    device.vendor or "—",
-                    device.mac or "—",
+                    device.hostname or "-",
+                    device.vendor or "-",
+                    device.mac or "-",
                     device.port_summary,
-                    ", ".join(links) or "—",
+                    ", ".join(links) or "-",
                     style=styles.get(category_slug(device.category)),
                 )
             console.print(table)
@@ -355,10 +361,10 @@ def _print_devices(devices: list[Device], console=None) -> None:
             pass
 
     header = f"{'CATEGORY':<22} {'IP':<16} {'HOSTNAME':<24} {'VENDOR':<20} PORTS"
-    print(header)
-    print("-" * len(header))
+    _say(header)
+    _say("-" * len(header))
     for device in devices:
-        print(
+        _say(
             f"{device.category:<22} {device.ip:<16} {(device.hostname or '-'):<24} "
             f"{(device.vendor or '-'):<20} {device.port_summary}"
         )
@@ -370,7 +376,7 @@ def _show_credential_reference(device: Device, store, console=None) -> None:
     for pair in reference.pairs:
         password = pair.display_password
         _say(f"  {pair.username:<18} {password}", console)
-    _say("Manual login only — AB Search never sends credentials.", console, "dim")
+    _say("Manual login only - AB Search never sends credentials.", console, "dim")
 
 
 def open_management_page(devices: list[Device], store, console=None) -> None:
@@ -393,7 +399,7 @@ def open_management_page(devices: list[Device], store, console=None) -> None:
         _say("Invalid choice.", console, "red")
         return
     _show_credential_reference(device, store, console)
-    _say(f"Opening {url} — log in manually.", console, "green")
+    _say(f"Opening {url} - log in manually.", console, "green")
     try:
         webbrowser.open(url)
     except Exception:
@@ -544,7 +550,7 @@ def main(argv: list[str] | None = None) -> int:
             devices = _collect_devices(args, network, gateway, store, console)
             if args.bluetooth and not args.fast:
                 if first and not args.quiet:
-                    _say("Scanning Bluetooth advertisements…", console, "dim")
+                    _say("Scanning Bluetooth advertisements...", console, "dim")
                 bluetooth = scan_bluetooth(args.bt_timeout)
             else:
                 bluetooth = BluetoothScan(
@@ -589,7 +595,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.watch <= 0:
             break
         if not args.quiet:
-            _say(f"\nWaiting {args.watch:g}s before the next scan (Ctrl+C to stop)…", console, "dim")
+            _say(f"\nWaiting {args.watch:g}s before the next scan (Ctrl+C to stop)...", console, "dim")
         time.sleep(args.watch)
 
     return 0

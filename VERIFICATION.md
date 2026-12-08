@@ -55,7 +55,7 @@ that was not available.
 | Configurable ports | Implemented + tested | `--ports 22,80,8000-8010`, `--camera-ports`, `--no-ports`, `--full-ports` |
 | Configurable timeout/concurrency | Implemented + tested | `--timeout`, `--workers`, discovery/bluetooth timeouts |
 | Progress | Implemented + tested | CLI progress messages; web scan status + rescan status |
-| Windows + Linux | Implemented + tested partially | POSIX tested in WSL; Windows gateway/ARP/ping/OUI fallbacks; `TRY_ME.bat`; no native Windows scan claimed beyond code checks |
+| Windows + Linux | Implemented + tested partially | POSIX tested in WSL; native Windows 11 `.bat`, scan, dashboard, CP1252 fallback, gateway/ARP/ping/OUI, and discovery tested; `TRY_ME.bat`; no native Windows *camera* test claimed |
 | Phone on LAN | Implemented + tested partially | `--web-lan`; read-only; WSL2 `netsh portproxy`, firewall, WSL IP + Windows LAN IP discovery; helper PowerShell script; syntax checked; no physical phone test |
 | Reverse-engineering skill | Applied | source inspection; raw nmap/ARP/Windows/WSL evidence; packet/service parsing; captured-format fixtures; runtime checks; observed vs inferred vs unknown separated |
 | Frontend-design-engine skill | Applied | real dashboard audit; type/color/spacing/layout/component responsive/accessibility/motion review; real Edge DOM + phone overflow checks; refinement |
@@ -64,7 +64,7 @@ that was not available.
 
 ```bash
 cd cctv
-python -m pytest -q       # 59 checks in this build
+python -m pytest -q       # 62 checks in this build
 python -m compileall -q absearch tests
 ```
 
@@ -73,7 +73,7 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 
 ## Final computer acceptance test
 
-- `python -m pytest -q` → **59 checks passed**
+- `python -m pytest -q` → **62 checks passed**
 - `python -m compileall -q absearch tests` passed
 - `python -m absearch --local-subnet --yes --deep --camera-ports ...` → real scan passed
 - second real scan → automatic **scan diff** passed

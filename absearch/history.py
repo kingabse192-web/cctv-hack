@@ -2,13 +2,39 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 from pathlib import Path
 from typing import Any
 
 
 def _device_index(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {device.get("ip", ""): device for device in report.get("devices", []) if device.get("ip")}
+    network = None
+    network_text = str((report.get("meta") or {}).get("network") or "")
+    if network_text:
+        try:
+            network = ipaddress.ip_network(network_text, strict=False)
+        except ValueError:
+            network = None
+
+    indexed: dict[str, dict[str, Any]] = {}
+    for device in report.get("devices", []):
+        ip = str(device.get("ip") or "")
+        if not ip:
+            continue
+        try:
+            address = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if address.is_unspecified or address.is_multicast:
+            continue
+        if network is not None:
+            if address not in network:
+                continue
+            if address == network.network_address or address == network.broadcast_address:
+                continue
+        indexed[ip] = device
+    return indexed
 
 
 def _brief(device: dict[str, Any]) -> dict[str, Any]:
@@ -186,10 +212,10 @@ def format_diff(diff: dict[str, Any]) -> str:
             detail.append("category changed")
         lines.append(f"  ~ {item['ip']}  {' '.join(detail)}")
     for item in diff.get("ip_changes", []):
-        lines.append(f"  IP {item.get('ip_before')} → {item.get('ip_after')}  {item.get('hostname') or item.get('mac') or ''}")
+        lines.append(f"  IP {item.get('ip_before')} -> {item.get('ip_after')}  {item.get('hostname') or item.get('mac') or ''}")
     for item in diff.get("risk_changes", []):
         for finding in item.get("added_findings", []):
             lines.append(f"  ! {item['ip']}  NEW RISK  {finding}")
         if item.get("level_before") != item.get("level_after"):
-            lines.append(f"  ! {item['ip']}  risk {item.get('level_before')} → {item.get('level_after')}")
+            lines.append(f"  ! {item['ip']}  risk {item.get('level_before')} -> {item.get('level_after')}")
     return "\n".join(lines)

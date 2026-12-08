@@ -1,4 +1,4 @@
-from absearch.banner import banner_lines, banner_text
+from absearch.banner import _ascii_fallback, banner_lines, banner_text
 
 
 def test_banner_is_six_rows_and_aligned():
@@ -13,3 +13,11 @@ def test_banner_renders_ab_search_wordmark():
     assert "█" in text
     assert "╗" in text
     assert banner_lines("AB")[0] != banner_lines("AB SEARCH")[0]
+
+
+def test_unicode_block_art_has_plain_ascii_fallback():
+    rendered = _ascii_fallback(banner_text())
+    rendered.encode("ascii")
+    assert "█" not in rendered
+    assert "#" in rendered
+    assert rendered.isascii()

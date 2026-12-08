@@ -81,6 +81,21 @@ def test_ping_sweep_builds_valid_commands(monkeypatch):
     assert calls[0][-1] in {"192.0.2.1", "192.0.2.2"}
 
 
+def test_merge_hosts_filters_network_broadcast_and_invalid_mac():
+    network = parse_network("192.0.2.0/24")
+    records = [
+        HostRecord(ip="192.0.2.0"),
+        HostRecord(ip="192.0.2.255"),
+        HostRecord(ip="192.0.2.1"),
+        HostRecord(ip="192.0.2.2", mac="FF:FF:FF:FF:FF:FF"),
+    ]
+    merged = merge_hosts(records, {}, network=network)
+    ips = [record.ip for record in merged]
+    assert ips == ["192.0.2.1", "192.0.2.2"]
+    assert merged[1].mac == ""
+    assert merged[1].vendor == ""
+
+
 def test_parse_windows_arp_a():
     sample = """Interface: 192.168.1.10 --- 0x4
   Internet Address      Physical Address      Type

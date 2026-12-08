@@ -99,6 +99,38 @@ def default_gateway() -> tuple[str, str]:
         if gateway != "0.0.0.0":
             return gateway, parts[0]
 
+    if os.name == "nt":
+        # Windows: "route print 0.0.0.0" has numeric columns in every locale.
+        try:
+            output = subprocess.run(
+                ["route", "print", "0.0.0.0"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            output = ""
+        for line in output.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[0] == "0.0.0.0" and parts[2] != "0.0.0.0":
+                try:
+                    ipaddress.ip_address(parts[2])
+                except ValueError:
+                    continue
+                interface_name = ""
+                if psutil is not None:
+                    for name, addresses in psutil.net_if_addrs().items():
+                        if any(
+                            address.family == socket.AF_INET
+                            and address.address == parts[3]
+                            for address in addresses
+                        ):
+                            interface_name = name
+                            break
+                return parts[2], interface_name
+        return "", ""
+
     # Fallback for systems without /proc/net/route.
     try:
         output = subprocess.run(
@@ -113,27 +145,6 @@ def default_gateway() -> tuple[str, str]:
     match = re.search(r"default via (\S+)(?: dev (\S+))?", output)
     if match:
         return match.group(1), match.group(2) or ""
-
-    # Windows: "route print 0.0.0.0" has numeric columns in every locale.
-    if os.name == "nt":
-        try:
-            output = subprocess.run(
-                ["route", "print", "0.0.0.0"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            ).stdout
-        except (OSError, subprocess.SubprocessError):
-            return "", ""
-        for line in output.splitlines():
-            parts = line.split()
-            if len(parts) >= 5 and parts[0] == "0.0.0.0" and parts[2] != "0.0.0.0":
-                try:
-                    ipaddress.ip_address(parts[2])
-                except ValueError:
-                    continue
-                return parts[2], parts[3]
     return "", ""
 
 
@@ -227,7 +238,7 @@ def parse_arp_a(text: str) -> dict[str, HostRecord]:
         if not ip_match or not mac_match:
             continue
         mac = normalize_mac(mac_match.group(0))
-        if not mac:
+        if not is_valid_mac(mac):
             continue
         ip = ip_match.group(0)
         records[ip] = HostRecord(
@@ -269,7 +280,7 @@ def arp_table() -> dict[str, HostRecord]:
                 if part == "lladdr" and index + 1 < len(parts):
                     mac = normalize_mac(parts[index + 1])
                     break
-            if mac:
+            if is_valid_mac(mac):
                 records[ip] = HostRecord(
                     ip=ip,
                     mac=mac,
@@ -290,7 +301,7 @@ def arp_table() -> dict[str, HostRecord]:
             continue
         ip, flags = parts[0], parts[2]
         mac = normalize_mac(parts[3])
-        if flags == "0x0" or not mac:
+        if flags == "0x0" or not is_valid_mac(mac):
             continue
         records[ip] = HostRecord(
             ip=ip,
@@ -446,6 +457,21 @@ def reverse_dns(ip: str, timeout: float = 0.8) -> str:
         return ""
 
 
+def _usable_ip(ip: str, network: ipaddress.IPv4Network | None) -> bool:
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if address.is_unspecified or address.is_multicast:
+        return False
+    if network is not None:
+        if address not in network:
+            return False
+        if address == network.network_address or address == network.broadcast_address:
+            return False
+    return True
+
+
 def merge_hosts(
     primary: list[HostRecord],
     neighbours: dict[str, HostRecord],
@@ -453,12 +479,12 @@ def merge_hosts(
 ) -> list[HostRecord]:
     merged: dict[str, HostRecord] = {}
     for record in primary:
-        if network is not None and ipaddress.ip_address(record.ip) not in network:
+        if not _usable_ip(record.ip, network):
             continue
         merged[record.ip] = record
 
     for ip, record in neighbours.items():
-        if network is not None and ipaddress.ip_address(ip) not in network:
+        if not _usable_ip(ip, network):
             continue
         if ip in merged:
             if not merged[ip].mac:
@@ -471,6 +497,9 @@ def merge_hosts(
             merged[ip] = record
 
     for record in merged.values():
+        if record.mac and not is_valid_mac(record.mac):
+            record.mac = ""
+            record.vendor = ""
         if record.mac and not record.vendor:
             record.vendor = lookup_vendor(record.mac)
         if record.vendor:

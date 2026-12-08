@@ -3,4 +3,8 @@
 from .cli import main
 
 if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        raise SystemExit(130) from None
