@@ -16,6 +16,15 @@ def test_sample_devices_are_classified():
     assert devices["192.168.1.90"].category == UNKNOWN
 
 
+def test_http_title_can_drive_camera_classification():
+    device = Device(
+        ip="10.0.0.6",
+        ports=[PortInfo(80, service="http", metadata={"http_title": "IPCamera Live View"})],
+    )
+    result = classify_device(device)
+    assert result.category == CAMERA
+
+
 def test_camera_port_alone_is_enough():
     device = Device(ip="10.0.0.5", vendor="", hostname="", ports=[PortInfo(554, service="rtsp")])
     result = classify_device(device)

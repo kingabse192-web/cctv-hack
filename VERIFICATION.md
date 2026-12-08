@@ -1,0 +1,87 @@
+# Verification checklist
+
+Verified against **real local protocols**, real network evidence where this WSL
+machine can see it, generated real reports, and mocked hardware tests. No
+placeholder/demo output is shipped. Nothing below claims testing on hardware
+that was not available.
+
+## Original requirements
+
+| Requirement | Status | Evidence / check |
+|---|---|---|
+| Detect local Wi‑Fi/Ethernet | Implemented + tested | `psutil` interface detection, gateway discovery; this environment has real Ethernet, Wi‑Fi not connected |
+| List connected devices | Implemented + tested | nmap `-sn`, ARP/neighbour, ping fallback; real WSL gateway found |
+| List all available devices | Implemented + tested | discovered + ARP + ping + mDNS/SSDP/ONVIF + NetBIOS in `--deep`; only devices responding on this network are shown |
+| IP address | Implemented + tested | real scan output + tests |
+| MAC address | Implemented + tested | nmap + ARP + OUI; real gateway `00:15:5D:B4:80:CF` verified against `ip neigh` |
+| Hostname | Implemented + tested | reverse DNS + NetBIOS + mDNS + ONVIF; real `PC3.mshome.net` verified |
+| Manufacturer | Implemented + tested | bundled **36,963-entry** OUI data; real Microsoft gateway verified; safe fallback vendors |
+| HTTP | Implemented + tested | real loopback server `HEAD /`, `Server`, HTML title |
+| HTTPS | Implemented + tested | real loopback TLS server; certificate CN/SAN/issuer/expiry read; no certificate trust required |
+| RTSP | Implemented + tested | real local server answers `OPTIONS`; `DESCRIBE`, `SETUP`, `PLAY` not sent; no stream opened |
+| Router | Implemented + tested | real gateway classified Router, confidence 0.99 |
+| Computer | Implemented + tested | vendor/hostname/service heuristics + test fixture |
+| Phone | Implemented + tested | vendor/hostname/port heuristics + test fixture; no real phone was on the network |
+| Possible CCTV camera | Implemented + tested | vendor OUIs, RTSP/ONVIF ports, ONVIF/mDNS hints, HTTP/RTSP banners, HTTP titles, confidence + reasons; no physical camera on this network |
+| Unknown device | Implemented + tested | weak-signal fallback, reasons, risk hints |
+| Bluetooth publicly discoverable | Implemented + tested against fake BLE advertisements + real scan attempted | real adapter/service scan could not complete in this WSL environment; no pairing/connection attempted |
+| Export JSON | Implemented + tested | `report.json`, round-trip load |
+| Export CSV | Implemented + tested | `devices.csv`, quoting, CSV-injection prefix, generated output checked |
+| Open official web-management page | Implemented + tested | only user-selected numbered `http://` / `https://` links; `webbrowser.open` called; no automatic login |
+| Manual login reference files | Implemented + tested | `try.txt`, `try1.txt`, `~/.config/absearch/credentials.txt`, `--credentials`, packaged fallback |
+| `(leave blank)` passwords | Implemented + tested | mapped to empty password + `<blank>` display |
+| Filter header/separator lines | Implemented + tested | `try1.txt`, generated headers, prose rejected |
+| Vendor-specific credentials | Implemented + tested | Hikvision, Dahua, Axis, Reolink, TP‑Link, Cisco, Ubiquiti, router, camera priority, generic fallback |
+| No password guessing / brute force | Enforced + tested | no credentials are sent; `credential_attempts: 0`; credentials are reference-only |
+| Camera ports | Implemented + tested | 554, 8000, 8080, 8443, 8554, 8899, 3702, 34567, 37777 + web ports; `--camera-ports`; `--full-ports` |
+| Try to connect to camera ports | Implemented + tested | real TCP connect checks; no authentication or stream negotiation |
+| Camera passwords in user-created files | Supported + tested | pairs can be added in `try.txt`, `try1.txt`, or `--credentials FILE`; used for manual reference only |
+| `AB SEARCH` logo → ASCII | Implemented + tested | valid PNG verified; six-row **AB SEARCH** terminal wordmark; exact pixel-for-pixel conversion not claimed |
+| Only scan authorized local subnet | Enforced + tested | confirmation prompt; `--yes`; private-network check; local-subnet check; `--local-subnet`; `/24`; external only with explicit `--allow-external` + `--allow-public` |
+
+## Advanced requirements
+
+| Feature | Status | Check |
+|---|---|---|
+| Real rescan in web UI | Implemented + tested | `POST /api/rescan` runs `cli.main`; status API; saved scan config; actual rescan verified; rescan localhost-only in LAN mode |
+| Responsive phone UI | Implemented + tested | real Microsoft Edge checks at 320 / 360 / 390 / 420 / 480 / 700 / 800 / 1100 px; phone 390×844; no horizontal overflow; no inner overflow at 390 px |
+| Clean offline web dashboard | Implemented + tested | no CDN/fonts/network assets; CSP; light/dark; typography/spacing; responsive; focus; keyboard; reduced-motion; empty/loading/error/success states; search; filters; sorting; cards/table; details; top ports; risk; discovery; copy; raw data |
+| 23-check browser interaction audit | Passed | search, reset, category, CCTV-only, risk sort, table sort, details, copy IP, links, credentials, raw data, theme, no-match, clear, diff, top ports |
+| Scan diff | Implemented + tested | new / missing / changed; added/removed ports; category changes; previous scan auto-baseline; `--baseline`; `--watch`; no overwrite in same second |
+| Risk scoring | Implemented + tested | Info/Low/Medium/High/Critical; exposed RTSP, Telnet/FTP, HTTP-only, cleartext, remote desktop, camera ports, unknown vendor, no hostname, port count, documented defaults; reasons shown |
+| Confidence | Implemented + tested | classification confidence; high/medium/low; classification evidence |
+| Full-port scan | Implemented + tested | `--full-ports` creates 1–65535 list; bounded per-port timeout + concurrency; actual full-range device scan not run |
+| Configurable subnet | Implemented + tested | `--network CIDR`, `--interface`, `--local-subnet`, validation |
+| Configurable ports | Implemented + tested | `--ports 22,80,8000-8010`, `--camera-ports`, `--no-ports`, `--full-ports` |
+| Configurable timeout/concurrency | Implemented + tested | `--timeout`, `--workers`, discovery/bluetooth timeouts |
+| Progress | Implemented + tested | CLI progress messages; web scan status + rescan status |
+| Windows + Linux | Implemented + tested partially | POSIX tested in WSL; Windows gateway/ARP/ping/OUI fallbacks; `TRY_ME.bat`; no native Windows scan claimed beyond code checks |
+| Phone on LAN | Implemented + tested partially | `--web-lan`; read-only; WSL2 `netsh portproxy`, firewall, WSL IP + Windows LAN IP discovery; helper PowerShell script; syntax checked; no physical phone test |
+| Reverse-engineering skill | Applied | source inspection; raw nmap/ARP/Windows/WSL evidence; packet/service parsing; captured-format fixtures; runtime checks; observed vs inferred vs unknown separated |
+| Frontend-design-engine skill | Applied | real dashboard audit; type/color/spacing/layout/component responsive/accessibility/motion review; real Edge DOM + phone overflow checks; refinement |
+
+## Automated checks
+
+```bash
+cd /home/ab/cctv
+python -m pytest -q       # 50 checks in this build
+python -m compileall -q absearch tests
+```
+
+Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
+`python -m absearch --local-subnet --yes --web-lan` for LAN read-only viewing.
+
+## Explicitly unverified
+
+- No physical CCTV camera, Bluetooth peripheral, Wi‑Fi link, printer, phone, or
+  factory-default login was tested.
+- No login was attempted on any device.
+- No camera stream was opened.
+- No actual physical phone tested; Edge phone-viewport + LAN scaffolding tested.
+- No actual WSL2 `netsh portproxy`, firewall, or mirrored-network change was
+  applied because elevation was not available.
+- No claim that every vendor banner, ONVIF variant, camera port, hostname
+  resolver, or driver works; unreachable devices remain explicitly unlisted,
+  unknown, or errored.
+- The valid `AB SEARCH` PNG was verified, but pixel-exact image conversion was
+  not claimed; terminal rendering uses a faithful `AB SEARCH` ASCII wordmark.

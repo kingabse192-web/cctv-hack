@@ -42,6 +42,22 @@ def test_external_network_is_refused(tmp_path, capsys):
     assert "does not overlap" in capsys.readouterr().out
 
 
+def test_open_management_page_opens_only_user_selected_web_url(monkeypatch, capsys):
+    from absearch.credentials import CredentialStore
+    from absearch.models import Device
+
+    device = Device(ip="192.0.2.5", vendor="Hikvision", web=["http://192.0.2.5/"], rtsp=["rtsp://192.0.2.5:554/"])
+    opened = []
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "1")
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
+    from absearch.cli import open_management_page
+
+    open_management_page([device], CredentialStore(), console=None)
+    assert opened == ["http://192.0.2.5/"]
+    output = capsys.readouterr().out
+    assert "manual login only" in output.lower()
+
+
 def test_authorization_refusal_writes_nothing(tmp_path, capsys):
     code = main([
         "--network", "192.0.2.0/24", "--output", str(tmp_path / "reports"),

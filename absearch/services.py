@@ -142,6 +142,53 @@ def _cert_metadata(cert: dict) -> dict[str, str]:
     return metadata
 
 
+def _cert_metadata_from_der(der: bytes) -> dict[str, str]:
+    """Decode certificate identity fields without trusting or verifying it."""
+
+    if not der:
+        return {}
+    try:
+        from cryptography import x509
+    except Exception:
+        return {}
+    try:
+        certificate = x509.load_der_x509_certificate(der)
+    except Exception:
+        return {}
+
+    def common_name(name: object) -> str:
+        try:
+            attributes = name.get_attributes_for_oid(x509.NameOID.COMMON_NAME)  # type: ignore[attr-defined]
+        except Exception:
+            return ""
+        return str(attributes[0].value)[:120] if attributes else ""
+
+    sans: list[str] = []
+    try:
+        extension = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+        values = extension.value
+        for value in values.get_values_for_type(x509.DNSName):
+            sans.append(str(value))
+        for value in values.get_values_for_type(x509.IPAddress):
+            sans.append(str(value))
+    except Exception:
+        pass
+
+    expires = getattr(certificate, "not_valid_after_utc", None) or getattr(certificate, "not_valid_after", None)
+    metadata: dict[str, str] = {}
+    subject = common_name(certificate.subject)
+    issuer = common_name(certificate.issuer)
+    if subject:
+        metadata["cert_cn"] = subject
+    if issuer:
+        metadata["cert_issuer"] = issuer
+    if sans:
+        metadata["cert_san"] = ", ".join(sans[:4])
+    if expires:
+        metadata["cert_expires"] = expires.isoformat()[:60]
+    return metadata
+
+
 def tls_certificate(host: str, port: int = 443, timeout: float = 1.0) -> dict[str, str]:
     """Read (but never validate or pin) a TLS certificate for identification."""
 
@@ -152,7 +199,8 @@ def tls_certificate(host: str, port: int = 443, timeout: float = 1.0) -> dict[st
         with socket.create_connection((host, port), timeout=timeout) as sock:
             sock.settimeout(timeout)
             with context.wrap_socket(sock, server_hostname=host) as tls_sock:
-                return _cert_metadata(tls_sock.getpeercert() or {})
+                der = tls_sock.getpeercert(binary_form=True) or b""
+                return _cert_metadata_from_der(der) or _cert_metadata(tls_sock.getpeercert() or {})
     except Exception:
         return {}
 
@@ -171,7 +219,10 @@ def _http_probe(
             sock.settimeout(timeout)
             with context.wrap_socket(sock, server_hostname=host) as tls_sock:
                 if deep:
-                    metadata = _cert_metadata(tls_sock.getpeercert() or {})
+                    der = tls_sock.getpeercert(binary_form=True) or b""
+                    metadata = _cert_metadata_from_der(der) or _cert_metadata(
+                        tls_sock.getpeercert() or {}
+                    )
                 tls_sock.sendall(request)
                 raw = tls_sock.recv(1024)
     else:
