@@ -11,6 +11,7 @@ from absearch.services import (
     CAMERA_PORTS,
     _http_probe,
     _http_title,
+    _rtsp_describe_probe,
     _rtsp_probe,
     probe_port,
     rtsp_urls,
@@ -93,6 +94,42 @@ def test_real_http_probe_banner_and_title():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_real_rtsp_describe_auth_check_does_not_open_stream():
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    received: list[bytes] = []
+
+    def respond() -> None:
+        conn, _ = listener.accept()
+        with conn:
+            data = conn.recv(4096)
+            received.append(data)
+            conn.sendall(
+                b"RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\n"
+                b'WWW-Authenticate: Basic realm="camera"\r\n\r\n'
+            )
+        listener.close()
+
+    thread = threading.Thread(target=respond, daemon=True)
+    thread.start()
+    try:
+        metadata = _rtsp_describe_probe("127.0.0.1", port, 2)
+        assert metadata["rtsp_status"] == 401
+        assert metadata["rtsp_auth_required"] is True
+        assert metadata["rtsp_unauthenticated"] is False
+    finally:
+        listener.close()
+        thread.join(timeout=2)
+    request = b"".join(received)
+    assert request.startswith(b"DESCRIBE rtsp://127.0.0.1:" + str(port).encode() + b"/ RTSP/1.0")
+    assert b"SETUP" not in request.upper()
+    assert b"PLAY" not in request.upper()
+    assert b"AUTHORIZATION" not in request.upper()
 
 
 def test_real_rtsp_options_probe_does_not_open_stream():

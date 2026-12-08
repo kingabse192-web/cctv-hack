@@ -229,9 +229,9 @@ class CredentialStore:
     def vendor_for(self, device: Device | None = None, value: str = "") -> str:
         haystack = value
         if device is not None:
-            haystack = " ".join(
-                [device.vendor, device.hostname, device.category, " ".join(device.notes)]
-            )
+            # Do not inspect free-form classification notes: a note such as
+            # "no camera signal" must not become vendor/credential evidence.
+            haystack = " ".join([device.vendor, device.hostname, device.category])
         lowered = haystack.lower()
         for needle, key in _VENDOR_KEYWORDS:
             if needle in lowered:

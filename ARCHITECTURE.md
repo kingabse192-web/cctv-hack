@@ -88,10 +88,14 @@ Order matters, and each step fills gaps in the previous one:
 ### Port and service checks (`absearch/services.py`)
 - Only TCP connects plus harmless greetings:
   - HTTP/HTTPS: `HEAD / HTTP/1.0`
-  - RTSP: `OPTIONS rtsp://... RTSP/1.0` — no `DESCRIBE`/`SETUP`/`PLAY`
+  - RTSP: `OPTIONS rtsp://... RTSP/1.0`
+- RTSP `--deep`: credential-less `DESCRIBE`; read only response status/headers,
+  never `SETUP` or `PLAY`, never stream data
   - SSH/FTP/Telnet: read the server's volunteered banner
 - `--deep` additionally reads the TLS certificate (CN/SAN/issuer/expiry) with
-  verification disabled — identification only, never pinning or trusting.
+  verification disabled — identification only, never pinning or trusting; it
+  checks HTTP page titles, RTSP auth-required/unauthenticated `DESCRIBE`, and
+  advanced discoveries.
 - Results are stored as `PortInfo(port, service, banner, metadata)`.
 
 ### Advanced discovery (`absearch/discovery.py`)
@@ -135,14 +139,17 @@ dashboard, so no guess is opaque.
 
 ### Risk scoring (`absearch/risk.py`)
 Additive, explainable points for: cleartext management (Telnet/FTP/HTTP),
-RTSP exposure, camera SDK ports, remote desktop, many open ports, and relevant
-factory defaults. Levels: Info → Low → Medium → High → Critical. It is a review
-priority, not a vulnerability verdict.
+RTSP exposure, RTSP `DESCRIBE` accepted without authentication, camera SDK
+ports, remote desktop, many open ports, unknown vendor, no hostname, and
+relevant factory defaults. Levels: Info → Low → Medium → High → Critical. It
+is a review priority, not a vulnerability verdict.
 
 ### Baseline and watch (`absearch/history.py`)
 `compare_reports()` indexes devices by IP and reports:
-- new IPs, missing IPs
-- added/removed ports and category changes
+- new devices, missing devices, added/removed ports, category changes
+- IP changes for the same stable MAC/hostname identity
+- new risk findings, cleared findings, and risk-level/score changes
+- matching prefers MAC, then hostname, then IP; unstable identity is not guessed
 
 `report_path()` adds a numeric suffix when two scans land in the same second,
 so watch mode never overwrites an earlier report.

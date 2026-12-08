@@ -42,7 +42,7 @@ COMPUTER_VENDOR_HINTS = (
 
 CAMERA_HOST_HINTS = (
     "cam", "ipcam", "ipc", "nvr", "dvr", "hik", "dahua", "reolink",
-    "axis", "foscam", "amcrest", "onvif", "cctv", "doorbell",
+    "axis", "foscam", "amcrest", "onvif", "cctv", "doorbell", "tapo", "wyze",
 )
 
 ROUTER_HOST_HINTS = (
@@ -174,7 +174,11 @@ def classify_device(device: Device, gateway_ip: str = "") -> Classification:
                 reasons[ROUTER].append(f"router service port {port}")
     router_vendor = _contains(vendor, ROUTER_VENDOR_HINTS)
     if router_vendor:
-        scores[ROUTER] += 0.65
+        # TP-Link/ASUS/etc. make both routers and cameras.  A Tapo/Wyze-like
+        # camera hostname or explicit camera signal must outweigh vendor-only
+        # router evidence.
+        router_vendor_points = 0.30 if (camera_host or camera_vendor) else 0.65
+        scores[ROUTER] += router_vendor_points
         reasons[ROUTER].append(f"router vendor ({router_vendor})")
     router_host = _contains(f"{hostname} {hints}", ROUTER_HOST_HINTS)
     if router_host:

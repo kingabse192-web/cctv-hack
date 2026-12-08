@@ -27,7 +27,9 @@ def test_compare_reports_detects_changes():
         device("192.0.2.40"),
     ])
     diff = compare_reports(previous, current)
-    assert diff["summary"] == {"new": 1, "missing": 1, "changed": 2}
+    assert diff["summary"]["new"] == 1
+    assert diff["summary"]["missing"] == 1
+    assert diff["summary"]["changed"] == 2
     assert diff["new"][0]["ip"] == "192.0.2.40"
     assert diff["missing"][0]["ip"] == "192.0.2.30"
     changed = {item["ip"]: item for item in diff["changed"]}
@@ -35,6 +37,28 @@ def test_compare_reports_detects_changes():
     assert changed["192.0.2.20"]["category_after"] == "Router"
     text = format_diff(diff)
     assert "1 new" in text and "+ 192.0.2.40" in text
+
+
+def test_ip_change_and_new_risk_warnings():
+    before = device("192.0.2.10", hostname="cam")
+    before.update({"mac": "4C:BD:8F:AA:10:20", "risk": {"level": "Info", "score": 0, "findings": []}})
+    after = device("192.0.2.77", hostname="cam")
+    after.update({
+        "mac": "4C:BD:8F:AA:10:20",
+        "risk": {"level": "High", "score": 55, "findings": ["RTSP endpoint exposed on 554 (authentication not tested)"]},
+    })
+    diff = compare_reports(report([before]), report([after]))
+    assert diff["ip_changes"][0]["ip_before"] == "192.0.2.10"
+    assert diff["ip_changes"][0]["ip_after"] == "192.0.2.77"
+    assert diff["ip_changes"][0]["identity"] == "mac:4c:bd:8f:aa:10:20"
+    risk = diff["risk_changes"][0]
+    assert risk["added_findings"] == ["RTSP endpoint exposed on 554 (authentication not tested)"]
+    assert risk["level_before"] == "Info"
+    assert risk["level_after"] == "High"
+    assert diff["summary"]["new_risk_warnings"] == 1
+    rendered = format_diff(diff)
+    assert "IP 192.0.2.10 → 192.0.2.77" in rendered
+    assert "NEW RISK" in rendered
 
 
 def test_load_baseline_rejects_non_reports(tmp_path):

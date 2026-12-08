@@ -16,6 +16,30 @@ def test_sample_devices_are_classified():
     assert devices["192.168.1.90"].category == UNKNOWN
 
 
+def test_requested_camera_vendors_are_real_oui_matches():
+    from absearch.oui import OUILookup
+
+    lookup = OUILookup()
+    checks = {
+        "Hikvision": "04:03:12:00:00:00",
+        "Dahua": "08:ED:ED:00:00:00",
+        "Axis": "00:40:8C:00:00:00",
+        "Reolink": "EC:71:DB:00:00:00",
+        "Amcrest": "00:65:1E:00:00:00",
+        "Wyze": "2C:AA:8E:00:00:00",
+    }
+    for expected, mac in checks.items():
+        vendor = lookup.lookup(mac)
+        assert expected.lower() in vendor.lower()
+        result = classify_device(Device(ip="10.0.0.8", vendor=vendor, mac=mac))
+        assert result.category == CAMERA, (vendor, result.reasons)
+
+
+def test_tapo_camera_hostname_is_recognised():
+    result = classify_device(Device(ip="10.0.0.9", vendor="TP-Link", hostname="Tapo C200"))
+    assert result.category == CAMERA
+
+
 def test_http_title_can_drive_camera_classification():
     device = Device(
         ip="10.0.0.6",

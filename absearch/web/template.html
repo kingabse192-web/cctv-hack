@@ -701,7 +701,8 @@
     const grid = byId("diff-grid");
     grid.textContent = "";
     [["New", counts.new, "devices appeared"], ["Missing", counts.missing, "devices disappeared"],
-     ["Changed", counts.changed, "services or categories changed"]].forEach(function (entry) {
+     ["Changed", counts.changed, "ports or categories changed"], ["IP changes", counts.ip_changes || 0, "stable device, new address"],
+     ["Risk", counts.new_risk_warnings || 0, "new warnings"]].forEach(function (entry) {
       const box = make("div");
       box.appendChild(make("strong", null, entry[1]));
       box.appendChild(make("span", null, entry[0] + " — " + entry[2]));
@@ -715,6 +716,17 @@
       const details = (item.added_ports || []).map(function (p) { return "+" + p; })
         .concat((item.removed_ports || []).map(function (p) { return "-" + p; }));
       items.appendChild(make("li", null, "~ " + item.ip + " " + details.join(" ")));
+    });
+    (diff.ip_changes || []).forEach(function (item) {
+      items.appendChild(make("li", null, "IP " + item.ip_before + " → " + item.ip_after + " " + (item.hostname || item.mac || "")));
+    });
+    (diff.risk_changes || []).forEach(function (item) {
+      (item.added_findings || []).forEach(function (finding) {
+        items.appendChild(make("li", null, "! " + item.ip + " NEW RISK  " + finding));
+      });
+      if (item.level_before !== item.level_after) {
+        items.appendChild(make("li", null, "! " + item.ip + " risk " + item.level_before + " → " + item.level_after));
+      }
     });
   }
 

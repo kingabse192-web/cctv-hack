@@ -21,6 +21,16 @@ def test_risk_for_quiet_device_is_low_with_identification_warnings():
     assert any("hostname" in finding for finding in result.findings)
 
 
+def test_risk_flags_rtsp_describe_without_authentication():
+    device = Device(
+        ip="192.0.2.64", category="Possible CCTV camera",
+        ports=[PortInfo(554, service="rtsp", metadata={"rtsp_unauthenticated": True})],
+    )
+    result = assess(device)
+    assert any("without authentication" in finding for finding in result.findings)
+    assert any("no stream opened" in finding for finding in result.findings)
+
+
 def test_risk_counts():
     high = assess(Device(ip="1", ports=[PortInfo(23)]))
     low = assess(Device(ip="2", ports=[PortInfo(22)]))

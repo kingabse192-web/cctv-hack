@@ -38,6 +38,14 @@ def assess(device: Device) -> RiskAssessment:
     score = 0
     findings: list[str] = []
     open_ports = device.open_ports
+    rtsp_unauthenticated = any(
+        port.port in _RTSP and bool(port.metadata.get("rtsp_unauthenticated"))
+        for port in device.ports
+    )
+    rtsp_auth_required = any(
+        port.port in _RTSP and bool(port.metadata.get("rtsp_auth_required"))
+        for port in device.ports
+    )
 
     for port in open_ports:
         if port in _CLEARTEXT:
@@ -47,7 +55,12 @@ def assess(device: Device) -> RiskAssessment:
             findings.append(f"{service} ({port}) is cleartext or legacy management")
         elif port in _RTSP:
             score += 30
-            findings.append(f"RTSP endpoint exposed on {port} (authentication not tested)")
+            if rtsp_unauthenticated:
+                findings.append(f"RTSP DESCRIBE accepted on {port} without authentication (no stream opened)")
+            elif rtsp_auth_required:
+                findings.append(f"RTSP endpoint exposed on {port}; authentication required")
+            else:
+                findings.append(f"RTSP endpoint exposed on {port}; authentication requirement not confirmed")
         elif port in _CAMERA_MGMT:
             score += 25
             findings.append(f"camera management/service port {port} is open")
@@ -61,6 +74,8 @@ def assess(device: Device) -> RiskAssessment:
             score += 6
             findings.append("HTTPS management interface is reachable")
 
+    if rtsp_unauthenticated:
+        score += 15
     if device.category == "Possible CCTV camera" and any(port in _RTSP for port in open_ports):
         score += 12
         findings.append("camera classified with a reachable RTSP endpoint")

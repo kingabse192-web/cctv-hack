@@ -3,7 +3,9 @@
 Only a TCP connect and, optionally, a harmless protocol greeting are sent:
 
 * HTTP: ``HEAD / HTTP/1.0``
-* RTSP: ``OPTIONS rtsp://... RTSP/1.0`` (no DESCRIBE, SETUP, or PLAY)
+* RTSP: ``OPTIONS rtsp://... RTSP/1.0``
+* RTSP (deep mode): credential-less ``DESCRIBE``; read only response headers,
+  never ``SETUP`` or ``PLAY``
 * Other services: read the banner the server volunteers
 
 No credentials are sent, no authentication is attempted, and no video stream
@@ -26,7 +28,7 @@ COMMON_PORTS: tuple[int, ...] = (
 )
 
 CAMERA_PORTS: tuple[int, ...] = (
-    80, 443, 554, 8000, 8080, 8443, 8554, 8899, 34567, 37777,
+    80, 443, 554, 8000, 8080, 8443, 8554, 8899, 34567, 3702, 37777,
 )
 
 WEB_PORTS: tuple[int, ...] = (80, 443, 8000, 8080, 8081, 8443, 8888, 9000)
@@ -252,6 +254,44 @@ def _rtsp_probe(host: str, port: int, timeout: float) -> tuple[str, str]:
     return ("rtsp" if banner.startswith("RTSP/") else "rtsp-ish"), banner
 
 
+def _rtsp_describe_probe(host: str, port: int, timeout: float) -> dict[str, object]:
+    """Check RTSP DESCRIBE auth *without* credentials or streaming.
+
+    Only the response status line and headers are inspected.  No SETUP or PLAY
+    request is sent, and no media/stream data is used.
+    """
+
+    request = (
+        f"DESCRIBE rtsp://{host}:{port}/ RTSP/1.0\r\n"
+        "CSeq: 1\r\n"
+        "User-Agent: absearch\r\n"
+        "Accept: application/sdp\r\n"
+        "\r\n"
+    ).encode()
+    raw = bytearray()
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(request)
+        while len(raw) < 8192:
+            chunk = sock.recv(1)
+            if not chunk:
+                break
+            raw.extend(chunk)
+            if raw.endswith(b"\r\n\r\n") or raw.endswith(b"\n\n"):
+                break
+    header_blob = raw.decode("latin-1", errors="replace")
+    first_line = header_blob.splitlines()[0].strip() if header_blob.splitlines() else ""
+    match = re.search(r"RTSP/\d+\.\d+\s+(\d{3})", first_line, re.I)
+    status = int(match.group(1)) if match else 0
+    www_authenticate = re.search(r"(?i)\bWWW-Authenticate\s*:", header_blob) is not None
+    auth_required = status in {401, 403} or www_authenticate
+    return {
+        "rtsp_status": status,
+        "rtsp_unauthenticated": status == 200,
+        "rtsp_auth_required": auth_required,
+    }
+
+
 def _http_title(host: str, port: int, timeout: float, tls: bool) -> str:
     """Fetch a tiny HTTP body and extract the HTML <title> (no auth sent)."""
 
@@ -312,7 +352,7 @@ def probe_port(
 
     service = SERVICE_BY_PORT.get(port, "unknown")
     banner = ""
-    metadata: dict[str, str] = {}
+    metadata: dict[str, object] = {}
     tls = port in _TLS_PORTS
 
     if grab_banner:
@@ -321,6 +361,11 @@ def probe_port(
                 service, banner, metadata = _http_probe(host, port, timeout, tls, deep)
             elif port in RTSP_PORTS:
                 service, banner = _rtsp_probe(host, port, timeout)
+                if deep:
+                    try:
+                        metadata.update(_rtsp_describe_probe(host, port, timeout))
+                    except (OSError, socket.timeout, ValueError):
+                        metadata["rtsp_auth_check_failed"] = True
             elif port in {21, 22, 23, 25, 110, 143}:
                 banner = _passive_banner(host, port, timeout)
                 service = service_name(port, banner, tls)

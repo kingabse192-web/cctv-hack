@@ -18,7 +18,7 @@ that was not available.
 | Manufacturer | Implemented + tested | bundled **36,963-entry** OUI data; real Microsoft gateway verified; safe fallback vendors |
 | HTTP | Implemented + tested | real loopback server `HEAD /`, `Server`, HTML title |
 | HTTPS | Implemented + tested | real loopback TLS server; certificate CN/SAN/issuer/expiry read; no certificate trust required |
-| RTSP | Implemented + tested | real local server answers `OPTIONS`; `DESCRIBE`, `SETUP`, `PLAY` not sent; no stream opened |
+| RTSP | Implemented + tested | real local server answers `OPTIONS`; `SETUP`, `PLAY`, stream data not sent/used; `--deep` sends credential-less `DESCRIBE`, reads only response status/headers, and checks whether authentication was required |
 | Router | Implemented + tested | real gateway classified Router, confidence 0.99 |
 | Computer | Implemented + tested | vendor/hostname/service heuristics + test fixture |
 | Phone | Implemented + tested | vendor/hostname/port heuristics + test fixture; no real phone was on the network |
@@ -64,7 +64,7 @@ that was not available.
 
 ```bash
 cd /home/ab/cctv
-python -m pytest -q       # 51 checks in this build
+python -m pytest -q       # 58 checks in this build
 python -m compileall -q absearch tests
 ```
 
@@ -73,7 +73,7 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 
 ## Final computer acceptance test
 
-- `python -m pytest -q` → **51 checks passed**
+- `python -m pytest -q` → **58 checks passed**
 - `python -m compileall -q absearch tests` passed
 - `python -m absearch --local-subnet --yes --deep --camera-ports ...` → real scan passed
 - second real scan → automatic **scan diff** passed

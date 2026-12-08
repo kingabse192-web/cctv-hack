@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import sys
@@ -220,8 +221,8 @@ def _selected_ports(args) -> list[int]:
 
 def _collect_devices(args, network, gateway, store, console=None) -> list[Device]:
     hosts = discover_hosts(network, timeout=max(30, args.timeout * 40), resolve_names=True)
-    devices = [
-        Device(
+    devices_by_ip = {
+        host.ip: Device(
             ip=host.ip,
             mac=host.mac,
             vendor=clean_vendor(host.vendor),
@@ -229,7 +230,36 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
             notes=list(host.notes),
         )
         for host in hosts
-    ]
+    }
+
+    grouped_hints: dict[str, list] = {}
+    if args.deep:
+        if not args.quiet:
+            _say(
+                "Running advanced discovery (mDNS, SSDP, ONVIF, NetBIOS)…",
+                console,
+                "dim",
+            )
+        grouped_hints = hints_by_ip(discover_hints(timeout=args.discovery_timeout))
+        # Service-discovery responders can reveal devices that nmap/ARP/ping
+        # missed.  Add them before port probing, but stay inside the target.
+        for ip, hints in grouped_hints.items():
+            if ip in devices_by_ip or not hints:
+                continue
+            try:
+                if ipaddress.ip_address(ip) not in network:
+                    continue
+            except ValueError:
+                continue
+            first = hints[0]
+            devices_by_ip[ip] = Device(
+                ip=ip,
+                vendor=clean_vendor(first.details.get("vendor", "")),
+                hostname=first.name,
+                notes=["discovered by advanced service discovery"],
+            )
+
+    devices = sorted(devices_by_ip.values(), key=lambda device: ipaddress.ip_address(device.ip))
     ports = _selected_ports(args)
     probed: dict[str, list] = {device.ip: [] for device in devices}
     if devices and ports:
@@ -247,12 +277,6 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
             workers=args.workers,
             deep=args.deep,
         )
-
-    grouped_hints: dict[str, list] = {}
-    if args.deep and not args.quiet:
-        _say("Running advanced discovery (mDNS, SSDP, ONVIF)…", console, "dim")
-    if args.deep:
-        grouped_hints = hints_by_ip(discover_hints(timeout=args.discovery_timeout))
 
     for device in devices:
         info = probed.get(device.ip, [])

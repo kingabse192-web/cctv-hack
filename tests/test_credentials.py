@@ -39,6 +39,15 @@ def test_credential_store_selects_vendor_reference():
     assert "never" in reference.note.lower()
 
 
+def test_vendor_matching_ignores_negative_classification_notes():
+    store = CredentialStore()
+    device = type("D", (), {
+        "vendor": "", "hostname": "", "category": "Unknown device",
+        "notes": ["no camera signals"], "ip": "192.0.2.5",
+    })()
+    assert store.vendor_for(device) == "default"
+
+
 def test_default_store_reads_packaged_fallback(tmp_path: Path):
     store = load_credential_store(base_dir=tmp_path)
     assert len(store.pairs) >= 20

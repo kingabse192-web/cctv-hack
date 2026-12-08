@@ -67,6 +67,39 @@ def test_full_live_pipeline_with_mocked_io(tmp_path, monkeypatch):
     assert (paths[0].parent / "devices.csv").exists()
 
 
+def test_advanced_discovery_adds_new_ip_and_probes_it(monkeypatch):
+    from types import SimpleNamespace
+    from absearch.credentials import CredentialStore
+    from absearch.discovery import DiscoveryHint
+
+    probed_hosts = []
+
+    def fake_probe(hosts, *a, **k):
+        probed_hosts.extend(hosts)
+        return {host: [PortInfo(554, service="rtsp")] for host in hosts}
+
+    monkeypatch.setattr(cli, "discover_hosts", lambda *a, **k: [])
+    monkeypatch.setattr(cli, "probe_ports", fake_probe)
+    monkeypatch.setattr(cli, "discover_hints", lambda *a, **k: [DiscoveryHint(
+        ip="192.168.1.64", name="Front Cam", service="onvif", source="onvif",
+        details={"vendor": "Hikvision"},
+    )])
+    args = SimpleNamespace(
+        deep=True, discovery_timeout=0.1, timeout=0.1, services=True,
+        workers=4, no_ports=False, full_ports=False, ports="554",
+        camera_ports=False, quiet=True,
+    )
+    devices = cli._collect_devices(
+        args, __import__("absearch.net", fromlist=["parse_network"]).parse_network("192.168.1.0/24"),
+        "192.168.1.1", CredentialStore(),
+    )
+    assert probed_hosts == ["192.168.1.64"]
+    assert len(devices) == 1
+    assert devices[0].ip == "192.168.1.64"
+    assert devices[0].category == "Possible CCTV camera"
+    assert devices[0].hints
+
+
 def test_baseline_diff_with_mocked_io(tmp_path, monkeypatch):
     from absearch.bluetooth import BluetoothScan
     from absearch.report import build_report
