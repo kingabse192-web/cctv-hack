@@ -46,11 +46,11 @@ if errorlevel 1 (
     echo.
 )
 
-echo Starting a REAL scan of your local /24 network...
+echo Starting a FAST real scan of your local /24 network...
 echo Open this address in your browser: http://127.0.0.1:8765/
 echo Press Ctrl+C in this window to stop.
 echo.
-"%VENV_PY%" -m absearch --local-subnet --yes --web
+"%VENV_PY%" -m absearch --local-subnet --yes --fast --web
 if errorlevel 1 goto scan_stopped
 
 echo.

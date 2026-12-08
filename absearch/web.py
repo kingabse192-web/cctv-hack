@@ -91,6 +91,8 @@ def _build_argv(config: dict) -> list[str]:
         "--yes", "--no-open", "--no-color", "--quiet",
         "--output", str(config.get("output", "inventory_reports")),
     ]
+    if config.get("fast"):
+        argv.append("--fast")
     if config.get("full_ports"):
         argv.append("--full-ports")
     elif config.get("ports"):

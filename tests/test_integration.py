@@ -86,7 +86,7 @@ def test_advanced_discovery_adds_new_ip_and_probes_it(monkeypatch):
     )])
     args = SimpleNamespace(
         deep=True, discovery_timeout=0.1, timeout=0.1, services=True,
-        workers=4, no_ports=False, full_ports=False, ports="554",
+        workers=4, no_ports=False, full_ports=False, fast=False, ports="554",
         camera_ports=False, quiet=True,
     )
     devices = cli._collect_devices(

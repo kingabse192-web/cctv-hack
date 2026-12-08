@@ -24,6 +24,16 @@ def test_parser_defaults_and_options():
     assert advanced.watch == 60
 
 
+def test_fast_mode_uses_real_essential_ports():
+    parser = build_parser()
+    args = parser.parse_args(["--fast"])
+    assert args.fast is True
+    ports = _selected_ports(args)
+    assert len(ports) < 29
+    assert {22, 80, 443, 554, 445, 3389}.issubset(set(ports))
+    assert all(1 <= port <= 65535 for port in ports)
+
+
 def test_full_ports_and_local_subnet_guard():
     parser = build_parser()
     args = parser.parse_args(["--full-ports", "--yes"])

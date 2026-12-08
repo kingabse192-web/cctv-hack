@@ -55,8 +55,8 @@ pip install -e '.[bluetooth,ui]'
 
 **Easiest:** in the project folder, run `TRY_ME.sh` (Linux/WSL/macOS) or
 double-click `TRY_ME.bat` (Windows). Both scan your **real local network** and
-open the dashboard at `http://127.0.0.1:8765/`. Press `Ctrl+C` in the terminal
-to stop the server.
+open the dashboard at `http://127.0.0.1:8765/`. The Windows launcher uses
+`--fast`. Press `Ctrl+C` in the terminal to stop the server.
 
 Manually:
 

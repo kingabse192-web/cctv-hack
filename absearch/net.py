@@ -362,17 +362,19 @@ def nmap_available() -> bool:
     return shutil.which("nmap") is not None
 
 
-def nmap_discover(network: ipaddress.IPv4Network, timeout: int = 120) -> list[HostRecord]:
+def nmap_discover(
+    network: ipaddress.IPv4Network, timeout: int = 120, fast: bool = False
+) -> list[HostRecord]:
     if not nmap_available():
         return []
     command = [
         "nmap",
         "-sn",
-        "-T2",
+        "-T4" if fast else "-T2",
         "--max-retries",
-        "1",
+        "0" if fast else "1",
         "--host-timeout",
-        "20s",
+        "3s" if fast else "20s",
         str(network),
     ]
     try:
@@ -392,6 +394,7 @@ def ping_sweep(
     network: ipaddress.IPv4Network,
     max_hosts: int = 256,
     workers: int = 64,
+    fast: bool = False,
 ) -> list[str]:
     """Best-effort fallback host discovery when nmap is unavailable."""
 
@@ -403,16 +406,16 @@ def ping_sweep(
 
     def probe(ip: str) -> str | None:
         ping_args = (
-            [ping, "-n", "1", "-w", "1000", ip]
+            [ping, "-n", "1", "-w", "300" if fast else "1000", ip]
             if os.name == "nt"
-            else [ping, "-c", "1", "-W", "1", ip]
+            else [ping, "-c", "1", "-W", "0.3" if fast else "1", ip]
         )
         try:
             result = subprocess.run(
                 ping_args,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                timeout=2,
+                timeout=1 if fast else 2,
                 check=False,
             )
         except (OSError, subprocess.SubprocessError):
@@ -481,14 +484,15 @@ def discover_hosts(
     timeout: int = 120,
     resolve_names: bool = True,
     allow_ping_fallback: bool = True,
+    fast: bool = False,
 ) -> list[HostRecord]:
     """Discover hosts, merging nmap output with the ARP table."""
 
-    records = nmap_discover(network, timeout=timeout)
+    records = nmap_discover(network, timeout=timeout, fast=fast)
     neighbours = arp_table()
 
     if not records and allow_ping_fallback and network.num_addresses <= 258:
-        pinged = ping_sweep(network)
+        pinged = ping_sweep(network, fast=fast)
         # Re-read the neighbour table after the sweep so MACs are available.
         neighbours = arp_table()
         records = [HostRecord(ip=ip, source="ping") for ip in pinged]
@@ -501,7 +505,7 @@ def discover_hosts(
             pool = ThreadPoolExecutor(max_workers=min(16, len(missing)))
             futures = {pool.submit(reverse_dns, host.ip): host for host in missing}
             try:
-                for future in as_completed(futures, timeout=2.0):
+                for future in as_completed(futures, timeout=0.5 if fast else 2.0):
                     host = futures[future]
                     try:
                         host.hostname = future.result()

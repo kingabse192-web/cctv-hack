@@ -97,7 +97,7 @@ neighbour table, which usually provides MACs for local devices without root.
 ## Usage
 
 ```
-absearch [--network CIDR] [--interface NAME]
+absearch [--fast] [--network CIDR] [--interface NAME]
          [--ports LIST] [--camera-ports | --no-ports]
          [--services | --no-services] [--timeout SEC] [--workers N]
          [--bluetooth | --no-bluetooth] [--bt-timeout SEC]

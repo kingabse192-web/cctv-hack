@@ -64,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--version", action="version", version=f"AB Search {__version__}")
+    parser.add_argument("--fast", action="store_true",
+                        help="faster real scan: shorter timeouts, essential ports, no Bluetooth")
     parser.add_argument("--network", metavar="CIDR", help="IPv4 network to scan (default: detect)")
     parser.add_argument("--local-subnet", action="store_true",
                         help="scan the /24 containing the detected interface IP (safer for large DHCP scopes)")
@@ -205,6 +207,11 @@ def _select_network(args, console=None):
     return network, gateway
 
 
+FAST_PORTS = {
+    22, 23, 80, 443, 445, 554, 3389, 3702, 8000, 8080, 8443, 8554, 8899, 34567, 37777, 62078,
+}
+
+
 def _selected_ports(args) -> list[int]:
     if args.no_ports:
         return []
@@ -212,6 +219,8 @@ def _selected_ports(args) -> list[int]:
         return list(range(1, 65536))
     if args.ports:
         ports = set(split_ports(args.ports))
+    elif args.fast:
+        ports = set(FAST_PORTS)
     else:
         ports = set(COMMON_PORTS)
     if args.camera_ports:
@@ -220,7 +229,12 @@ def _selected_ports(args) -> list[int]:
 
 
 def _collect_devices(args, network, gateway, store, console=None) -> list[Device]:
-    hosts = discover_hosts(network, timeout=max(30, args.timeout * 40), resolve_names=True)
+    hosts = discover_hosts(
+        network,
+        timeout=10 if args.fast else max(30, args.timeout * 40),
+        resolve_names=True,
+        fast=args.fast,
+    )
     devices_by_ip = {
         host.ip: Device(
             ip=host.ip,
@@ -272,9 +286,9 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
         probed = probe_ports(
             [device.ip for device in devices],
             ports,
-            timeout=args.timeout,
+            timeout=min(args.timeout, 0.45) if args.fast else args.timeout,
             grab_banners=args.services,
-            workers=args.workers,
+            workers=max(args.workers, 96) if args.fast else args.workers,
             deep=args.deep,
         )
 
@@ -419,7 +433,8 @@ def main(argv: list[str] | None = None) -> int:
     options = {
         "ports_scanned": _selected_ports(args),
         "service_banners": args.services and not args.no_ports,
-        "bluetooth": args.bluetooth,
+        "bluetooth": args.bluetooth and not args.fast,
+        "fast": args.fast,
         "bluetooth_timeout": args.bt_timeout,
         "deep": args.deep,
         "discovery_timeout": args.discovery_timeout if args.deep else 0,
@@ -459,13 +474,14 @@ def main(argv: list[str] | None = None) -> int:
             "gateway": gateway or "",
             "interface": interface_name,
             "full_ports": args.full_ports,
+            "fast": args.fast,
             "ports": [] if args.full_ports else _selected_ports(args),
             "camera_ports": args.camera_ports,
             "services": args.services,
             "no_ports": args.no_ports,
             "deep": args.deep,
             "discovery_timeout": args.discovery_timeout,
-            "bluetooth": args.bluetooth,
+            "bluetooth": args.bluetooth and not args.fast,
             "bt_timeout": args.bt_timeout,
             "timeout": args.timeout,
             "workers": args.workers,
@@ -526,12 +542,15 @@ def main(argv: list[str] | None = None) -> int:
     while True:
         try:
             devices = _collect_devices(args, network, gateway, store, console)
-            if args.bluetooth:
+            if args.bluetooth and not args.fast:
                 if first and not args.quiet:
                     _say("Scanning Bluetooth advertisements…", console, "dim")
                 bluetooth = scan_bluetooth(args.bt_timeout)
             else:
-                bluetooth = BluetoothScan(supported=False, error="skipped by user")
+                bluetooth = BluetoothScan(
+                    supported=False,
+                    error="" if args.fast else "skipped by user",
+                )
         except ValueError as exc:
             _say(f"Error: {exc}", console, "red")
             return 2
