@@ -51,9 +51,15 @@ def _lan_ips() -> list[str]:
             ).stdout
         except (OSError, subprocess.SubprocessError):
             output = ""
-        for section in re.split(r"\n\s*\n", output):
-            if re.search(r"vEthernet\s*\(WSL", section, re.I):
+        adapter_re = re.compile(r"(?:Ethernet|Wireless LAN) adapter\s+(?P<name>.+?):", re.I)
+        adapters = list(adapter_re.finditer(output))
+        for index, adapter in enumerate(adapters):
+            name = adapter.group("name")
+            if re.search(r"vEthernet\s*\(WSL", name, re.I):
                 continue  # WSL's private switch address is not your phone-facing LAN IP
+            start = adapter.end()
+            end = adapters[index + 1].start() if index + 1 < len(adapters) else len(output)
+            section = output[start:end]
             match = re.search(r"IPv4 Address[ .]*:\s*(\d+\.\d+\.\d+\.\d+)", section, re.I)
             if not match:
                 continue
