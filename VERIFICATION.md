@@ -63,7 +63,7 @@ that was not available.
 ## Automated checks
 
 ```bash
-cd /home/ab/cctv
+cd cctv
 python -m pytest -q       # 58 checks in this build
 python -m compileall -q absearch tests
 ```

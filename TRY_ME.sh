@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # AB Search 😊 — real local-network scan launcher (Linux / WSL / macOS)
 # Double-click is not needed: open a terminal and run:
-#   bash /home/ab/cctv/TRY_ME.sh
+#   bash TRY_ME.sh
 set -e
 cd "$(dirname "$0")"
 if [ -f .venv/bin/activate ]; then
