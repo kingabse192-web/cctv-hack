@@ -4,7 +4,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from absearch import cli
-from absearch.web import _STATUS, serve_report
+from absearch.web import _STATUS, _is_loopback, serve_report
+
+
+def test_loopback_detection():
+    assert _is_loopback("127.0.0.1") is True
+    assert _is_loopback("::1") is True
+    assert _is_loopback("192.168.1.50") is False
+    assert _is_loopback("10.0.0.2") is False
 
 
 def test_rescan_endpoint_starts_real_scan(tmp_path):

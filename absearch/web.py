@@ -1,13 +1,75 @@
-"""Localhost-only web server with report API and a real rescan button."""
+"""Local web server with report API; optional read-only LAN mode; rescan stays localhost."""
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import os
+import re
+import subprocess
 import threading
 import webbrowser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+
+def _is_loopback(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value).is_loopback
+    except ValueError:
+        return value in {"localhost", ""}
+
+
+def _is_wsl() -> bool:
+    if os.environ.get("WSL_DISTRO_NAME"):
+        return True
+    try:
+        return "microsoft" in Path("/proc/version").read_text(encoding="utf-8").lower()
+    except OSError:
+        return False
+
+
+def _lan_ips() -> list[str]:
+    """Return likely phone-reachable LAN IPs (includes Windows host on WSL)."""
+
+    ips: list[str] = []
+    try:
+        from .net import detect_interfaces
+
+        for interface in detect_interfaces():
+            ip = interface.ip
+            if ipaddress.ip_address(ip).is_private and ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+
+    if _is_wsl():
+        try:
+            output = subprocess.run(
+                ["ipconfig.exe"], capture_output=True, text=True, timeout=5, check=False
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            output = ""
+        for section in re.split(r"\n\s*\n", output):
+            if re.search(r"vEthernet\s*\(WSL", section, re.I):
+                continue  # WSL's private switch address is not your phone-facing LAN IP
+            match = re.search(r"IPv4 Address[ .]*:\s*(\d+\.\d+\.\d+\.\d+)", section, re.I)
+            if not match:
+                continue
+            ip = match.group(1)
+            try:
+                if ipaddress.ip_address(ip).is_private and ip not in ips:
+                    ips.append(ip)
+            except ValueError:
+                pass
+    return ips
+
+
+def _lan_ip() -> str:
+    ips = _lan_ips()
+    return ips[0] if ips else ""
+
 
 _STATUS: dict[str, object] = {
     "running": False,
@@ -99,6 +161,12 @@ class ABSearchHandler(SimpleHTTPRequestHandler):
         if path != "/api/rescan":
             self._send_json({"error": "not found"}, status=404)
             return
+        if not _is_loopback(self.client_address[0] if self.client_address else ""):
+            self._send_json(
+                {"ok": False, "error": "rescan is restricted to localhost"},
+                status=403,
+            )
+            return
         if _STATUS.get("running"):
             self._send_json({"ok": False, "error": "a scan is already running"}, status=409)
             return
@@ -128,9 +196,35 @@ def serve_report(
     handler = partial(ABSearchHandler, directory=str(Path(directory)))
     server = ThreadingHTTPServer((host, port), handler)
     actual_port = server.server_address[1]
-    url = f"http://{host}:{actual_port}/"
-    print(f"\nAB Search dashboard: {url}")
-    print("(offline, localhost only — press Ctrl+C to stop)")
+    url = f"http://127.0.0.1:{actual_port}/"
+    print(f"\nAB Search dashboard on this computer: {url}")
+    if host == "0.0.0.0":
+        lan_ips = _lan_ips()
+        if lan_ips:
+            print("AB Search dashboard on phone/tablet (same network); try one of:")
+            for ip in lan_ips:
+                print(f"  http://{ip}:{actual_port}/")
+        else:
+            print("AB Search LAN mode: find this computer's IP and open http://<computer-ip>:" + str(actual_port) + "/ on your phone")
+        print("(read-only from other devices; rescan is restricted to localhost; press Ctrl+C to stop)")
+        if _is_wsl():
+            print("WSL note: if a phone can't connect, WSL2 NAT needs a one-time Windows bridge.")
+            repo = Path(__file__).resolve().parent.parent
+            win_repo = ""
+            try:
+                win_repo = subprocess.run(
+                    ["wslpath", "-w", str(repo)], capture_output=True, text=True, timeout=3, check=False
+                ).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                pass
+            script = (win_repo + r"\scripts\Enable-WebLan-Windows.ps1") if win_repo else r".\scripts\Enable-WebLan-Windows.ps1"
+            port_hint = actual_port
+            print("  Option A (recommended): in ELEVATED PowerShell on Windows, run:")
+            print(f'    powershell -ExecutionPolicy Bypass -File "{script}" -Port {port_hint}')
+            print("  Option B: run that script with -Method mirrored, then `wsl --shutdown`.")
+            print("  No login/credentials are needed for this local read-only dashboard.")
+    else:
+        print("(offline, localhost only — press Ctrl+C to stop)")
     if open_browser:
         try:
             webbrowser.open(url)

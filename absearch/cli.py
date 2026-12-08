@@ -100,6 +100,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--format", default="json,csv,html", metavar="LIST",
                         help="report formats: json,csv,html (default: all)")
     parser.add_argument("--web", action="store_true", help="serve the dashboard on localhost")
+    parser.add_argument("--web-lan", action="store_true",
+                        help="serve read-only dashboard to LAN phones/tablets; rescan stays localhost-only")
     parser.add_argument("--web-port", type=int, default=8765, help="dashboard port (default: 8765)")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser or management page")
     parser.add_argument("--open", dest="open_page", action="store_true",
@@ -400,9 +402,9 @@ def main(argv: list[str] | None = None) -> int:
         "baseline": str(args.baseline) if args.baseline else "",
         "watch_interval": args.watch,
     }
-    serve_web = args.web and args.watch <= 0
-    if args.web and not serve_web:
-        _say("Note: --web is ignored in --watch mode; run a single scan for the dashboard.", console, "yellow")
+    serve_web = (args.web or args.web_lan) and args.watch <= 0
+    if (args.web or args.web_lan) and not serve_web:
+        _say("Note: web serving is ignored in --watch mode; run a single scan for the dashboard.", console, "yellow")
 
     def emit(devices, bluetooth, network, gateway, interface_name, previous):
         report = build_report(
@@ -521,6 +523,7 @@ def main(argv: list[str] | None = None) -> int:
 
             serve_report(
                 Path(args.output).expanduser() / "current",
+                host="0.0.0.0" if args.web_lan else "127.0.0.1",
                 port=args.web_port,
                 open_browser=not args.no_open,
             )

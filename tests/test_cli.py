@@ -11,6 +11,8 @@ def test_parser_defaults_and_options():
     assert args.services is True
     assert args.output == "inventory_reports"
     assert args.local_subnet is False
+    assert args.web_lan is False
+    assert parser.parse_args(["--web-lan"]).web_lan is True
     assert parser.parse_args(["--local-subnet"]).local_subnet is True
     args = parser.parse_args(["--no-bluetooth", "--no-services", "--camera-ports"])
     assert args.bluetooth is False

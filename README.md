@@ -125,6 +125,8 @@ Common options:
 | `--watch SEC` | Repeat the scan every SEC seconds (single scan by default) |
 | `--format` | Any combination of `json,csv,html` |
 | `--web` | Serve the generated dashboard on localhost until Ctrl+C |
+| `--web-lan` | Serve read-only to phones/tablets on the LAN; rescan stays localhost-only |
+| WSL + Windows phones | Run `scripts/Enable-WebLan-Windows.ps1` elevated on Windows once per port; it adds portproxy + firewall |
 | `--open` | Interactively choose a device and open its management page |
 | `--yes` | Confirm authorization non-interactively |
 | `--allow-large` | Permit networks above `--max-hosts` (default 1024) |

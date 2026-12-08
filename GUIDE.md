@@ -142,6 +142,15 @@ Open `inventory_reports/scan-*/index.html` directly, or start it with `--web`.
 - **Theme button** — switch light/dark; your choice is remembered
 - **↻ Rescan button** — runs a real rescan of the saved local subnet through
   the local server's API; **Auto-refresh 30s** reloads the page periodically
+  (rescan only works from the computer running AB Search; LAN viewing is read-only)
+- `absearch --local-subnet --yes --web-lan` → opens on localhost and prints a
+  phone/tablet URL on your LAN; use it only on a network you trust
+- **WSL + Windows Wi‑Fi/Ethernet + phone:** WSL2 NAT needs a one-time Windows
+  bridge. From elevated PowerShell on Windows run:
+  `powershell -ExecutionPolicy Bypass -File .\scripts\Enable-WebLan-Windows.ps1 -Port 8765`
+  (run it from the repo; it adds `netsh portproxy` + LocalSubnet firewall access
+  and re-reads WSL's IP; re-run if WSL's IP changes). Or `-Method mirrored` +
+  `wsl --shutdown`. Use your **Windows LAN IP** on the phone, not WSL's `172.x`.
 - **Changes since baseline** — automatic diff with the previous scan
 - **JSON / CSV buttons** — download the raw report
 
