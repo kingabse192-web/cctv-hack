@@ -512,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
             _say(f"Error: {exc}", console, "red")
             return 2
 
-        if bluetooth.error and first and not args.quiet:
+        if bluetooth.error and first and not args.quiet and args.bluetooth:
             _say(f"Note: {bluetooth.error}", console, "yellow")
 
         report, output_dir = emit(devices, bluetooth, network, gateway, interface_name, previous)

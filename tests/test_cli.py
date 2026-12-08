@@ -42,6 +42,29 @@ def test_external_network_is_refused(tmp_path, capsys):
     assert "does not overlap" in capsys.readouterr().out
 
 
+def test_no_bluetooth_omits_intentionally_skipped_note(tmp_path, monkeypatch, capsys):
+    from absearch import net
+    from absearch.net import Interface
+
+    monkeypatch.setattr(net, "gateway_for_network", lambda *a, **k: "192.0.2.1")
+    import absearch.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "discover_hosts", lambda *a, **k: [])
+    monkeypatch.setattr(cli_module, "probe_ports", lambda *a, **k: {})
+    monkeypatch.setattr(cli_module, "detect_interfaces", lambda *a, **k: [Interface(
+        name="eth0", ip="192.0.2.10", netmask="255.255.255.0",
+        cidr="192.0.2.0/24", is_up=True, gateway="192.0.2.1",
+    )])
+    code = cli_module.main([
+        "--network", "192.0.2.0/24", "--yes", "--no-bluetooth",
+        "--no-color", "--output", str(tmp_path / "reports"),
+    ])
+    assert code == 0
+    output = capsys.readouterr().out
+    assert "skipped by user" not in output
+    assert "Bluetooth scan skipped" not in output
+
+
 def test_open_management_page_opens_only_user_selected_web_url(monkeypatch, capsys):
     from absearch.credentials import CredentialStore
     from absearch.models import Device

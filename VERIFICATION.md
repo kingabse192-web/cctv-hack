@@ -64,12 +64,28 @@ that was not available.
 
 ```bash
 cd /home/ab/cctv
-python -m pytest -q       # 50 checks in this build
+python -m pytest -q       # 51 checks in this build
 python -m compileall -q absearch tests
 ```
 
 Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 `python -m absearch --local-subnet --yes --web-lan` for LAN read-only viewing.
+
+## Final computer acceptance test
+
+- `python -m pytest -q` → **51 checks passed**
+- `python -m compileall -q absearch tests` passed
+- `python -m absearch --local-subnet --yes --deep --camera-ports ...` → real scan passed
+- second real scan → automatic **scan diff** passed
+- generated `report.json`, `devices.csv`, `index.html`, `scan-config.json`
+- `inventory_reports/current` + timestamped scans + `latest.json`
+- console script `absearch` from a clean venv (`pip install -e .`, `absearch --version`)
+- `TRY_ME.sh` syntax checked; real launcher scan previously verified
+- web serving `/`, `/report.json`, `/devices.csv`, `/index.html`
+- real `POST /api/rescan` + `/api/status` → **scan complete**, no error
+- real Edge computer widths **1024 / 1280 / 1440 / 1920** → no page overflow
+- no browser exception/console errors
+- `--no-bluetooth` does not print a “skipped” warning
 
 ## Explicitly unverified
 
