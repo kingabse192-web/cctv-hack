@@ -9,7 +9,7 @@ description = "Authorized local-network and CCTV inventory with a clean offline 
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "AB Search contributors" }]
+authors = [{ name = "Absalew Belayneh" }]
 keywords = ["network", "inventory", "cctv", "security", "lan", "bluetooth"]
 classifiers = [
     "Development Status :: 4 - Beta",

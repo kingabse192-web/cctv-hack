@@ -14,10 +14,13 @@ from dataclasses import dataclass, field
 from .models import CAMERA, COMPUTER, PHONE, ROUTER, UNKNOWN, Device
 
 CAMERA_VENDOR_HINTS = (
-    "hikvision", "dahua", "axis", "reolink", "amcrest", "foscam",
-    "uniview", "sunell", "vivotek", "hanwha", "wisenet", "ezviz",
-    "annke", "lorex", "swann", "avigilon", "pelco", "mobotix",
-    "geovision", "tapo", "wyze", "arlo", "bosch security",
+    "hikvision", "hangzhou hikvision", "dahua", "zhejiang dahua",
+    "axis", "axis communications", "reolink", "amcrest", "foscam", "uniview",
+    "sunell", "vivotek", "hanwha", "wisenet", "ezviz", "imou", "annke",
+    "lorex", "swann", "avigilon", "pelco", "mobotix", "geovision", "tapo",
+    "wyze", "arlo", "bosch security", "hiwatch", "hilook", "tiandy",
+    "cp plus", "nightowl", "victure", "eufy", "anker",
+    "synology nvr", "mobotix", "sony snc", "panasonic network camera",
 )
 
 ROUTER_VENDOR_HINTS = (
@@ -26,40 +29,60 @@ ROUTER_VENDOR_HINTS = (
     "arris", "motorola", "belkin", "tenda", "mercusys", "mikrotik",
     "juniper", "fortinet", "sophos", "pfsense", "opnsense", "eero",
     "google nest", "nest", "orbi", "deco", "gl.inet", "gl-inet",
+    "xiaomi communications", "xiaomi router", "aruba",
+    "ruckus", "draytek", "keenetic", "netis", "totolink", "cudy",
+    "h3c", "comfast", "synology router", "qnap router", "sonicwall",
+    "check point", "watchguard", "extreme networks",
 )
 
 PHONE_VENDOR_HINTS = (
     "samsung", "xiaomi", "oneplus", "oppo", "vivo", "realme",
     "motorola mobility", "nothing technology", "fairphone",
+    "honor", "huawei consumer", "google pixel", "nokia mobile",
+    "zte mobile", "itel", "tecno", "infinix", "poco",
 )
 
 COMPUTER_VENDOR_HINTS = (
     "apple", "intel", "dell", "lenovo", "hp", "hewlett", "asus",
     "acer", "micro-star", "msi", "gigabyte", "microsoft", "razer",
     "framework", "system76", "raspberry pi", "vmware", "qemu",
-    "parallels", "toshiba", "sony", "fujitsu", "ibm",
+    "parallels", "toshiba", "sony", "fujitsu", "ibm", "synology",
+    "qnap", "western digital", "seagate",
 )
 
 CAMERA_HOST_HINTS = (
     "cam", "ipcam", "ipc", "nvr", "dvr", "hik", "dahua", "reolink",
     "axis", "foscam", "amcrest", "onvif", "cctv", "doorbell", "tapo", "wyze",
+    "camera", "iptv", "hiwatch", "hilook", "imou", "ezviz", "uniview",
 )
 
 ROUTER_HOST_HINTS = (
     "router", "gateway", "gw", "fritz", "archer", "orbi", "deco",
     "unifi", "dream-machine", "dream router", "openwrt", "dd-wrt",
     "pfsense", "opnsense", "edgerouter", "amplifi", "eero",
+    "keenetic", "mikrotik", "openmesh", "ruckus", "airport", "wavelink",
 )
 
 PHONE_HOST_HINTS = (
-    "iphone", "android", "phone", "pixel", "galaxy", "redmi",
-    "oneplus", "huawei-p", "mate-", "moto-", "nothing-phone",
+    "iphone", "ipad", "ipod", "android", "phone", "pixel", "galaxy", "redmi",
+    "oneplus", "huawei-p", "mate-", "moto-", "nothing-phone", "xiaomi",
+    "poco", "vivo", "oppo", "realme", "honor", "nokia", "samsung-s",
 )
 
 COMPUTER_HOST_HINTS = (
     "laptop", "desktop", "macbook", "imac", "thinkpad", "surface",
     "ubuntu", "fedora", "debian", "windows", "linux", "workstation",
-    "pc-", "-pc", "raspberrypi", "raspberry-pi",
+    "pc-", "-pc", "raspberrypi", "raspberry-pi", "mac-mini", "mac-studio",
+    "latitude", "optiplex", "probook", "elitebook", "xps", "nuc",
+    "synology", "diskstation", "qnap", "nas", "server",
+)
+
+COMPUTER_BANNER_HINTS = (
+    "openssh", "ssh-", "microsoft", "windows", "ubuntu", "debian",
+    "fedora", "red hat", "rocky linux", "alma", "macos", "samba",
+    "apache", "nginx", "postgres", "postgresql", "enterprisedb",
+    "synology", "diskstation", "qnap", "server is up and running",
+    "mysql", "mariadb", "redis", "mongodb", "iis",
 )
 
 CAMERA_BANNER_HINTS = (
@@ -88,7 +111,7 @@ _CAMERA_PORT_SCORES = {
 _ROUTER_PORT_SCORES = {53: 0.35, 1900: 0.15, 5000: 0.15, 80: 0.08, 443: 0.08, 22: 0.08}
 _PHONE_PORT_SCORES = {62078: 0.90}
 _COMPUTER_PORT_SCORES = {
-    445: 0.40,
+    445: 0.50,
     3389: 0.40,
     5900: 0.35,
     22: 0.15,
@@ -162,6 +185,15 @@ def classify_device(device: Device, gateway_ip: str = "") -> Classification:
         scores[CAMERA] += 0.50
         reasons[CAMERA].append(f"camera service banner ({camera_banner})")
 
+    # Computer banner evidence is independent of vendor/hostname.  Keep it
+    # modest; SMB alone or an open web port is weaker than explicit software.
+    computer_banner = _contains(banners, COMPUTER_BANNER_HINTS)
+    if computer_banner:
+        scores[COMPUTER] += 0.30
+        reasons[COMPUTER].append(f"computer/server service banner ({computer_banner})")
+
+    phone_host = _contains(f"{hostname} {hints}", PHONE_HOST_HINTS)
+
     # Router evidence -----------------------------------------------------
     if gateway_ip and device.ip == gateway_ip:
         scores[ROUTER] += 1.0
@@ -177,7 +209,7 @@ def classify_device(device: Device, gateway_ip: str = "") -> Classification:
         # TP-Link/ASUS/etc. make both routers and cameras.  A Tapo/Wyze-like
         # camera hostname or explicit camera signal must outweigh vendor-only
         # router evidence.
-        router_vendor_points = 0.30 if (camera_host or camera_vendor) else 0.65
+        router_vendor_points = 0.30 if (camera_host or camera_vendor or phone_host) else 0.65
         scores[ROUTER] += router_vendor_points
         reasons[ROUTER].append(f"router vendor ({router_vendor})")
     router_host = _contains(f"{hostname} {hints}", ROUTER_HOST_HINTS)
@@ -197,7 +229,6 @@ def classify_device(device: Device, gateway_ip: str = "") -> Classification:
     if phone_vendor:
         scores[PHONE] += 0.55
         reasons[PHONE].append(f"phone vendor ({phone_vendor})")
-    phone_host = _contains(f"{hostname} {hints}", PHONE_HOST_HINTS)
     if phone_host:
         scores[PHONE] += 0.65
         reasons[PHONE].append(f"phone-like hostname ({phone_host})")
@@ -207,7 +238,10 @@ def classify_device(device: Device, gateway_ip: str = "") -> Classification:
         if port in _COMPUTER_PORT_SCORES:
             scores[COMPUTER] += _COMPUTER_PORT_SCORES[port]
             if port in {445, 3389, 5900, 22}:
-                reasons[COMPUTER].append(f"desktop service port {port}")
+                if port == 445:
+                    reasons[COMPUTER].append("SMB file sharing; specific device type not verified")
+                else:
+                    reasons[COMPUTER].append(f"desktop service port {port}")
     computer_vendor = _contains(vendor, COMPUTER_VENDOR_HINTS)
     if computer_vendor:
         scores[COMPUTER] += 0.45

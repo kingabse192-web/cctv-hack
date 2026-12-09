@@ -49,6 +49,13 @@ def test_http_title_can_drive_camera_classification():
     assert result.category == CAMERA
 
 
+def test_smb_only_device_is_not_left_unknown_but_type_is_not_overclaimed():
+    result = classify_device(Device(ip="10.0.0.12", ports=[PortInfo(445, service="smb")]))
+    assert result.category == COMPUTER
+    assert result.confidence == 0.50
+    assert any("specific device type not verified" in reason for reason in result.reasons)
+
+
 def test_camera_port_alone_is_enough():
     device = Device(ip="10.0.0.5", vendor="", hostname="", ports=[PortInfo(554, service="rtsp")])
     result = classify_device(device)

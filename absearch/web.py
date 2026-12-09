@@ -93,6 +93,8 @@ def _build_argv(config: dict) -> list[str]:
     ]
     if config.get("fast"):
         argv.append("--fast")
+    if config.get("router"):
+        argv.append("--router")
     if config.get("full_ports"):
         argv.append("--full-ports")
     elif config.get("ports"):

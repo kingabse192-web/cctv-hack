@@ -2,11 +2,11 @@
 
 ## Creator and maintainer
 
-**AB** — GitHub: [kingabse192-web](https://github.com/kingabse192-web)
+**Absalew Belayneh** — GitHub: [kingabse192-web](https://github.com/kingabse192-web)
 
-AB defined the original CCTV/network-inventory requirements, supplied the
-`AB SEARCH` logo, the default-credential reference files, and directed the
-scope, safety rules, and visual style of this project.
+Absalew Belayneh defined the original CCTV/network-inventory requirements,
+supplied the `AB SEARCH` logo, the default-credential reference files, and
+directed the scope, safety rules, and visual style of this project.
 
 Project repository: **https://github.com/kingabse192-web/cctv-hack**
 

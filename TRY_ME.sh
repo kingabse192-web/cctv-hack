@@ -17,4 +17,4 @@ echo "Scanning YOUR real local network (authorized use only)..."
 echo "Open this address in your browser: http://127.0.0.1:8765/"
 echo "Press Ctrl+C in this window to stop."
 echo
-python3 -m absearch --local-subnet --yes --web
+python3 -m absearch --local-subnet --yes --fast --web

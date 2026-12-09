@@ -472,6 +472,66 @@ def _usable_ip(ip: str, network: ipaddress.IPv4Network | None) -> bool:
     return True
 
 
+def netbios_names(ip: str, timeout: float = 12.0) -> dict[str, object]:
+    """Best-effort per-host NetBIOS name + MAC lookup (no authentication).
+
+    Windows uses the built-in ``nbtstat -A``.  Linux/macOS uses ``nmblookup``
+    when installed.  Unavailable tooling or filtered ports simply returns no
+    extra information; it is never fabricated.
+    """
+
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return {"names": [], "mac": ""}
+    if address.is_loopback or address.is_multicast or address.is_unspecified:
+        return {"names": [], "mac": ""}
+
+    if os.name == "nt":
+        command = ["nbtstat", "-A", ip]
+    elif shutil.which("nmblookup"):
+        command = ["nmblookup", "-A", ip]
+    else:
+        return {"names": [], "mac": ""}
+
+    try:
+        output = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=max(12.0, timeout),
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {"names": [], "mac": ""}
+
+    names: list[str] = []
+    preferred: list[str] = []
+    mac = ""
+    name_re = re.compile(
+        r"^\s*(?P<name>[A-Za-z0-9_.-]{1,15})\s*<(?P<service>[0-9A-Fa-f]{2})>\s+"
+        r"(?P<kind>UNIQUE|GROUP)\s+Registered",
+        re.I,
+    )
+    for line in output.splitlines():
+        match = name_re.match(line)
+        if match:
+            name = match.group("name").strip()
+            if not name.startswith("__") and name.upper() != "WORKGROUP":
+                names.append(name)
+                if match.group("service").lower() in {"00", "20"}:
+                    preferred.append(name)
+        mac_match = re.search(
+            r"MAC Address\s*=\s*([0-9A-Fa-f-]{17}|[0-9A-Fa-f:]{17})",
+            line,
+            re.I,
+        )
+        if mac_match:
+            mac = normalize_mac(mac_match.group(1))
+    ordered = preferred + [name for name in names if name not in preferred]
+    return {"names": list(dict.fromkeys(ordered)), "mac": mac}
+
+
 def merge_hosts(
     primary: list[HostRecord],
     neighbours: dict[str, HostRecord],

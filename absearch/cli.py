@@ -9,6 +9,7 @@ import os
 import sys
 import time
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from . import __version__
@@ -20,13 +21,16 @@ from .discovery import discover_hints, hints_by_ip
 from .history import compare_reports, format_diff, load_baseline
 from .models import Device
 from .net import (
+    arp_table,
     choose_interface,
     detect_interfaces,
     discover_hosts,
+    netbios_names,
     network_hosts,
     parse_network,
+    reverse_dns,
 )
-from .oui import clean_vendor
+from .oui import clean_vendor, lookup_vendor
 from .report import (
     build_report,
     load_report,
@@ -66,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"AB Search {__version__}")
     parser.add_argument("--fast", action="store_true",
                         help="faster real scan: shorter timeouts, essential ports, no Bluetooth")
+    parser.add_argument("--router", action="store_true",
+                        help="scan only the default gateway/router; open its page + show credentials for MANUAL login")
     parser.add_argument("--network", metavar="CIDR", help="IPv4 network to scan (default: detect)")
     parser.add_argument("--local-subnet", action="store_true",
                         help="scan the /24 containing the detected interface IP (safer for large DHCP scopes)")
@@ -154,13 +160,14 @@ def require_authorization(assume_yes: bool, console=None) -> bool:
     if assume_yes or os.environ.get("AUTHORIZED", "").strip() == "1":
         return True
     try:
-        answer = input("Type 'I AUTHORIZE' to continue: ").strip()
+        answer = input("Type 'i have permission' to continue: ").strip().lower()
     except (EOFError, OSError):
         return False
-    return answer.upper() == "I AUTHORIZE"
+    return answer in {"i have permission", "i authorize"}
 
 
 def _select_network(args, console=None):
+    router_mode = getattr(args, "router", False)
     if args.network:
         network = parse_network(args.network)
         gateway = ""
@@ -190,7 +197,7 @@ def _select_network(args, console=None):
                 _say(f"  {marker} {interface.display}", console)
         interface = choose_interface(interfaces, args.interface or "")
         network = parse_network(
-            f"{interface.ip}/24" if args.local_subnet else interface.cidr
+            f"{interface.ip}/24" if args.local_subnet and not router_mode else interface.cidr
         )
         gateway = interface.gateway
 
@@ -199,7 +206,7 @@ def _select_network(args, console=None):
     if not gateway:
         gateway = gateway_for_network(network)
     host_count = len(network_hosts(network))
-    if host_count > args.max_hosts and not args.allow_large:
+    if not router_mode and host_count > args.max_hosts and not args.allow_large:
         raise ValueError(
             f"Network {network} has {host_count} usable addresses, above the "
             f"--max-hosts limit of {args.max_hosts}. Narrow it to a smaller "
@@ -235,25 +242,36 @@ def _selected_ports(args) -> list[int]:
 
 
 def _collect_devices(args, network, gateway, store, console=None) -> list[Device]:
-    hosts = discover_hosts(
-        network,
-        timeout=10 if args.fast else max(30, args.timeout * 40),
-        resolve_names=True,
-        fast=args.fast,
-    )
-    devices_by_ip = {
-        host.ip: Device(
-            ip=host.ip,
-            mac=host.mac,
-            vendor=clean_vendor(host.vendor),
-            hostname=host.hostname,
-            notes=list(host.notes),
+    router_mode = getattr(args, "router", False)
+    if router_mode and gateway:
+        # Do not sweep the whole subnet.  Probe only the real default gateway.
+        devices_by_ip = {
+            gateway: Device(
+                ip=gateway,
+                notes=["default gateway address"],
+                is_gateway=True,
+            )
+        }
+    else:
+        hosts = discover_hosts(
+            network,
+            timeout=10 if args.fast else max(30, args.timeout * 40),
+            resolve_names=True,
+            fast=args.fast,
         )
-        for host in hosts
-    }
+        devices_by_ip = {
+            host.ip: Device(
+                ip=host.ip,
+                mac=host.mac,
+                vendor=clean_vendor(host.vendor),
+                hostname=host.hostname,
+                notes=list(host.notes),
+            )
+            for host in hosts
+        }
 
     grouped_hints: dict[str, list] = {}
-    if args.deep:
+    if args.deep and not router_mode:
         if not args.quiet:
             _say(
                 "Running advanced discovery (mDNS, SSDP, ONVIF, NetBIOS)...",
@@ -298,6 +316,40 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
             deep=args.deep,
         )
 
+    if getattr(args, "deep", False) and not router_mode:
+        smb_candidates = [
+            device
+            for device in devices
+            if any(info.port in {139, 445} for info in probed.get(device.ip, []))
+            and (not device.hostname or not device.mac)
+        ]
+        if smb_candidates:
+            pool = ThreadPoolExecutor(max_workers=min(8, len(smb_candidates)))
+            futures = {
+                pool.submit(netbios_names, device.ip, max(12.0, args.discovery_timeout)): device
+                for device in smb_candidates
+            }
+            try:
+                for future in as_completed(futures, timeout=30):
+                    device = futures[future]
+                    try:
+                        extra = future.result()
+                    except Exception:
+                        extra = {}
+                    names = extra.get("names", []) if isinstance(extra, dict) else []
+                    if names and not device.hostname:
+                        device.hostname = str(names[0])
+                        device.notes.append("real NetBIOS name from nbtstat/nmblookup")
+                    extra_mac = str(extra.get("mac", "")) if isinstance(extra, dict) else ""
+                    if extra_mac and not device.mac:
+                        device.mac = extra_mac
+                    if device.mac and not device.vendor:
+                        device.vendor = clean_vendor(lookup_vendor(device.mac))
+            except Exception:
+                pass  # name service is optional; never invent identity
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
     for device in devices:
         info = probed.get(device.ip, [])
         device.ports = info
@@ -309,6 +361,15 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
                 device.hostname = hint.name
             if not device.vendor and hint.details.get("vendor"):
                 device.vendor = clean_vendor(hint.details["vendor"])
+        if router_mode and gateway and device.ip == gateway:
+            arp_record = arp_table().get(gateway)
+            if arp_record:
+                if not device.mac:
+                    device.mac = arp_record.mac
+                if not device.vendor and arp_record.vendor:
+                    device.vendor = clean_vendor(arp_record.vendor)
+            if not device.hostname:
+                device.hostname = reverse_dns(gateway)
         apply_classification(device, gateway_ip=gateway)
         store.for_device(device)
     return devices
@@ -379,6 +440,45 @@ def _show_credential_reference(device: Device, store, console=None) -> None:
     _say("Manual login only - AB Search never sends credentials.", console, "dim")
 
 
+def _find_router(devices: list[Device], gateway: str = "") -> Device | None:
+    for device in devices:
+        if device.is_gateway or (gateway and device.ip == gateway):
+            return device
+    for device in devices:
+        if device.category == "Router":
+            return device
+    return None
+
+
+def open_router_management(router: Device, store, console=None) -> None:
+    """Open router login page; credentials remain for MANUAL entry only."""
+
+    _say(f"\nRouter/gateway: {router.ip}", console, "bold")
+    if router.vendor:
+        _say(f"Manufacturer: {router.vendor}", console)
+    if router.hostname:
+        _say(f"Hostname: {router.hostname}", console)
+    _show_credential_reference(router, store, console)
+    _say(
+        "No password was sent, tested, or entered automatically. "
+        "You must log in manually in your browser.",
+        console,
+        "bold yellow",
+    )
+    if not router.web:
+        _say("No HTTP/HTTPS management page was detected. Try opening http://<router-ip>/ manually.", console, "yellow")
+        return
+    url = router.web[0]
+    if not url.startswith(("http://", "https://")):
+        _say("Refusing to open a non-web URL.", console, "red")
+        return
+    _say(f"Opening official/management page: {url}", console, "green")
+    try:
+        webbrowser.open(url)
+    except Exception:
+        _say("Could not open a browser; copy the URL above instead.", console, "yellow")
+
+
 def open_management_page(devices: list[Device], store, console=None) -> None:
     choices = [(device, url) for device in devices for url in device.web]
     if not choices:
@@ -441,6 +541,7 @@ def main(argv: list[str] | None = None) -> int:
         "service_banners": args.services and not args.no_ports,
         "bluetooth": args.bluetooth and not args.fast,
         "fast": args.fast,
+        "router": args.router,
         "bluetooth_timeout": args.bt_timeout,
         "deep": args.deep,
         "discovery_timeout": args.discovery_timeout if args.deep else 0,
@@ -481,6 +582,7 @@ def main(argv: list[str] | None = None) -> int:
             "interface": interface_name,
             "full_ports": args.full_ports,
             "fast": args.fast,
+            "router": args.router,
             "ports": [] if args.full_ports else _selected_ports(args),
             "camera_ports": args.camera_ports,
             "services": args.services,
@@ -579,7 +681,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if first and not args.no_open:
-            if args.open_page:
+            if args.router:
+                router = _find_router(devices, gateway or "")
+                if router:
+                    open_router_management(router, store, console)
+                else:
+                    _say("Router was not found or has no detected details.", console, "yellow")
+            elif args.open_page:
                 open_management_page(devices, store, console)
             elif sys.stdin.isatty():
                 try:

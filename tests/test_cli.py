@@ -75,6 +75,68 @@ def test_no_bluetooth_omits_intentionally_skipped_note(tmp_path, monkeypatch, ca
     assert "Bluetooth scan skipped" not in output
 
 
+def test_authorization_phrase_is_i_have_permission(monkeypatch):
+    from absearch.cli import require_authorization
+
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "i have permission")
+    assert require_authorization(False, None) is True
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "I HAVE PERMISSION")
+    assert require_authorization(False, None) is True
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "ok")
+    assert require_authorization(False, None) is False
+
+
+def test_open_router_management_opens_but_never_sends_credentials(monkeypatch, capsys):
+    from absearch.credentials import CredentialStore, parse_credential_line
+
+    pair = parse_credential_line("admin | admin")
+    store = CredentialStore([pair] if pair else [])
+    router = __import__("absearch.models", fromlist=["Device"]).Device(
+        ip="192.0.2.1", vendor="TP-Link", web=["http://192.0.2.1/"],
+    )
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
+    from absearch.cli import open_router_management
+
+    open_router_management(router, store, console=None)
+    assert opened == ["http://192.0.2.1/"]
+    output = capsys.readouterr().out.lower()
+    assert "manual" in output
+    assert "no password was sent, tested, or entered automatically" in output
+    assert "admin" in output
+
+
+def test_router_mode_scans_only_gateway(monkeypatch):
+    from types import SimpleNamespace
+    from absearch.cli import _collect_devices
+    from absearch.credentials import CredentialStore
+    from absearch.net import HostRecord, parse_network
+
+    def fail_discover(*a, **k):
+        raise AssertionError("router mode must not sweep the whole subnet")
+
+    monkeypatch.setattr("absearch.cli.discover_hosts", fail_discover)
+    monkeypatch.setattr("absearch.cli.arp_table", lambda: {
+        "192.0.2.1": HostRecord(ip="192.0.2.1", mac="50:C7:BF:12:34:56", vendor="TP-Link")
+    })
+    monkeypatch.setattr("absearch.cli.reverse_dns", lambda _ip: "router.lan")
+    args = SimpleNamespace(
+        router=True, deep=False, quiet=True, fast=True, timeout=0.1,
+        services=False, workers=4, no_ports=True, full_ports=False,
+        ports=None, camera_ports=False,
+    )
+    devices = _collect_devices(
+        args, parse_network("192.0.2.0/24"), "192.0.2.1", CredentialStore(), None
+    )
+    assert len(devices) == 1
+    router = devices[0]
+    assert router.ip == "192.0.2.1"
+    assert router.is_gateway is True
+    assert router.mac == "50:C7:BF:12:34:56"
+    assert router.vendor == "TP-Link"
+    assert router.hostname == "router.lan"
+
+
 def test_open_management_page_opens_only_user_selected_web_url(monkeypatch, capsys):
     from absearch.credentials import CredentialStore
     from absearch.models import Device

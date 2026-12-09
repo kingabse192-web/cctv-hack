@@ -81,6 +81,31 @@ def test_ping_sweep_builds_valid_commands(monkeypatch):
     assert calls[0][-1] in {"192.0.2.1", "192.0.2.2"}
 
 
+def test_netbios_names_parses_real_windows_nbtstat_output(monkeypatch):
+    from types import SimpleNamespace
+
+    sample = """
+
+Ethernet:
+Node IpAddress: [10.17.115.254] Scope Id: []
+
+       NetBIOS Remote Machine Name Table
+
+   Name               Type         Status
+---------------------------------------------
+DESKTOP-9NQH6UJ<20>  UNIQUE      Registered
+DESKTOP-9NQH6UJ<00>  UNIQUE      Registered
+WORKGROUP      <00>   GROUP       Registered
+
+MAC Address = 8C-EC-4B-8F-5A-AE
+"""
+    monkeypatch.setattr(net.os, "name", "nt")
+    monkeypatch.setattr(net.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=sample))
+    result = net.netbios_names("10.17.115.220")
+    assert result["names"] == ["DESKTOP-9NQH6UJ"]
+    assert result["mac"] == "8C:EC:4B:8F:5A:AE"
+
+
 def test_merge_hosts_filters_network_broadcast_and_invalid_mac():
     network = parse_network("192.0.2.0/24")
     records = [

@@ -14,7 +14,7 @@ that was not available.
 | List all available devices | Implemented + tested | discovered + ARP + ping + mDNS/SSDP/ONVIF + NetBIOS in `--deep`; only devices responding on this network are shown |
 | IP address | Implemented + tested | real scan output + tests |
 | MAC address | Implemented + tested | nmap + ARP + OUI; real gateway `00:15:5D:B4:80:CF` verified against `ip neigh` |
-| Hostname | Implemented + tested | reverse DNS + NetBIOS + mDNS + ONVIF; real `PC3.mshome.net` verified |
+| Hostname | Implemented + tested | reverse DNS + NetBIOS (`nbtstat -A`, `nmblookup`, broadcast) + mDNS + ONVIF; real `PC3.mshome.net`, `DESKTOP-9NQH6UJ`, `PC15`, etc. verified; per-SMB-device NetBIOS lookup |
 | Manufacturer | Implemented + tested | bundled **36,963-entry** OUI data; real Microsoft gateway verified; safe fallback vendors |
 | HTTP | Implemented + tested | real loopback server `HEAD /`, `Server`, HTML title |
 | HTTPS | Implemented + tested | real loopback TLS server; certificate CN/SAN/issuer/expiry read; no certificate trust required |
@@ -47,6 +47,7 @@ that was not available.
 | Responsive phone UI | Implemented + tested | real Microsoft Edge checks at 320 / 360 / 390 / 420 / 480 / 700 / 800 / 1100 px; phone 390×844; no horizontal overflow; no inner overflow at 390 px |
 | Clean offline web dashboard | Implemented + tested | no CDN/fonts/network assets; CSP; light/dark; typography/spacing; responsive; focus; keyboard; reduced-motion; empty/loading/error/success states; search; filters; sorting; cards/table; details; top ports; risk; discovery; copy; raw data |
 | 23-check browser interaction audit | Passed | search, reset, category, CCTV-only, risk sort, table sort, details, copy IP, links, credentials, raw data, theme, no-match, clear, diff, top ports |
+| Expert classification | Implemented + tested | evidence-backed scoring from gateway, OUI/manufacturer, NetBIOS/mDNS hostname, SMB, RDP, SSH, RTSP, ONVIF, HTTP titles/banners, TLS, camera/router/phone vendor + hostname patterns, port combinations; confidence + reasons; no inference from no evidence |
 | Scan diff | Implemented + tested | new / missing / changed; added/removed ports; category changes; previous scan auto-baseline; `--baseline`; `--watch`; no overwrite in same second |
 | Risk scoring | Implemented + tested | Info/Low/Medium/High/Critical; exposed RTSP, Telnet/FTP, HTTP-only, cleartext, remote desktop, camera ports, unknown vendor, no hostname, port count, documented defaults; reasons shown |
 | Confidence | Implemented + tested | classification confidence; high/medium/low; classification evidence |
@@ -64,7 +65,7 @@ that was not available.
 
 ```bash
 cd cctv
-python -m pytest -q       # 62 checks in this build
+python -m pytest -q       # 67 checks in this build
 python -m compileall -q absearch tests
 ```
 
@@ -73,7 +74,7 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 
 ## Final computer acceptance test
 
-- `python -m pytest -q` → **62 checks passed**
+- `python -m pytest -q` → **67 checks passed**
 - `python -m compileall -q absearch tests` passed
 - `python -m absearch --local-subnet --yes --deep --camera-ports ...` → real scan passed
 - second real scan → automatic **scan diff** passed
@@ -86,6 +87,11 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 - real Edge computer widths **1024 / 1280 / 1440 / 1920** → no page overflow
 - no browser exception/console errors
 - `--no-bluetooth` does not print a “skipped” warning
+- `--router` scans only the real default gateway
+- authorization prompt accepts **`i have permission`**
+- router output shows real IP/MAC/hostname/vendor + open ports where resolved
+- router web page opens only for **manual** login; no credentials are sent/tested
+- `TRY_ROUTER.bat` / `TRY_ROUTER.sh`
 - `--fast` real scan on this machine: **~35.9 s normal → ~3.7 s fast**;
   shorter discovery retries/timeouts, essential ports, no Bluetooth; results
   still come only from real probes

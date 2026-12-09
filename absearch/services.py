@@ -323,6 +323,21 @@ def _http_title(host: str, port: int, timeout: float, tls: bool) -> str:
     match = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
     if match:
         return _safe_snippet(match.group(1), limit=120)
+    # No <title>, but real body/links often identify the software.  Keep this
+    # as an observed clue; never infer it without finding actual content.
+    body = text.split("\r\n\r\n", 1)[-1].split("\n\n", 1)[-1]
+    real_clues = (
+        (r"enterprisedb\.com", "EnterpriseDB"),
+        (r"\bedblogo\b", "EnterpriseDB logo"),
+        (r"server is up and running", "Server is up and running"),
+        (r"synology", "Synology"),
+        (r"qnap", "QNAP"),
+        (r"diskstation", "Synology DiskStation"),
+        (r"apache\s+(?:httpd\s+)?server", "Apache"),
+    )
+    for pattern, clue in real_clues:
+        if re.search(pattern, body, re.I):
+            return clue
     return ""
 
 
