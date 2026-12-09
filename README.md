@@ -42,8 +42,10 @@ cd cctv-hack
 Double-click:
 
 ```text
-TRY_ROUTER.bat
+TRY_ME.bat
 ```
+
+Choose **2. Router**, or run `TRY_ME.bat router`.
 
 It will install/update in a private `.venv`, scan only the router/gateway, show real info + open ports, show credential **reference** for **manual** login, and open the router page. You type any login yourself.
 
@@ -117,9 +119,9 @@ python -m absearch --local-subnet --fast --web
 Or run the launcher:
 
 ```bash
-bash TRY_ROUTER.sh     # router only
+bash TRY_ME.sh 2       # router only; or: bash TRY_ME.sh router
 # or
-bash TRY_ME.sh         # local network + dashboard
+bash TRY_ME.sh 1       # local network + dashboard
 ```
 
 Open **http://127.0.0.1:8765/**. Stop with **Ctrl+C**.
@@ -212,14 +214,14 @@ python -m absearch --local-subnet --fast --baseline inventory_reports/scan-OLD/r
 python -m absearch --local-subnet --fast --watch 60
 ```
 
-The **`TRY_ROUTER`** launchers do **not** pass `--yes`; they ask:
+The router option in **`TRY_ME`** does **not** pass `--yes`; it asks:
 
 ```text
 Type 'i have permission' to continue:
 ```
 
-Answer only if you are authorized. Other launchers print a notice and use your
-explicit run of the launcher as confirmation; `--yes` can skip the prompt.
+Answer only if you are authorized. Other scan options print a notice and use
+your explicit run of the launcher as confirmation; `--yes` can skip the prompt.
 
 ---
 

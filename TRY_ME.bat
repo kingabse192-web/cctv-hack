@@ -46,16 +46,74 @@ if errorlevel 1 (
     echo.
 )
 
+rem Command-line shortcuts: TRY_ME.bat router / scan / deep
+set "CHOICE=%~1"
+if defined CHOICE goto dispatch
+
+echo Choose what to do:
+echo.
+echo   1. Fast scan - find devices + open dashboard
+echo   2. Router - scan only router + MANUAL login help
+echo   3. Camera - deep scan + camera ports + dashboard
+echo   4. Quit
+echo.
+set /p "CHOICE=Choose 1-4 [1]: "
+if not defined CHOICE set "CHOICE=1"
+
+:dispatch
+if /i "%CHOICE%"=="router" goto router
+if /i "%CHOICE%"=="scan" goto scan
+if /i "%CHOICE%"=="fast" goto scan
+if /i "%CHOICE%"=="deep" goto deep
+if /i "%CHOICE%"=="camera" goto deep
+if /i "%CHOICE%"=="1" goto scan
+if /i "%CHOICE%"=="2" goto router
+if /i "%CHOICE%"=="3" goto deep
+if /i "%CHOICE%"=="4" goto done
+if /i "%CHOICE%"=="q" goto done
+if /i "%CHOICE%"=="quit" goto done
+if /i "%CHOICE%"=="exit" goto done
+
+echo Invalid choice. Running the fast scan.
+goto scan
+
+:scan
+echo.
 echo Starting a FAST real scan of your local /24 network...
 echo Open this address in your browser: http://127.0.0.1:8765/
 echo Press Ctrl+C in this window to stop.
 echo.
 "%VENV_PY%" -m absearch --local-subnet --yes --fast --web
 if errorlevel 1 goto scan_stopped
+goto finish
 
+:router
+echo.
+echo Scan only your router/gateway + show MANUAL login reference + open page.
+echo Only type 'i have permission' if you own it or are authorized.
+echo.
+"%VENV_PY%" -m absearch --router --fast
+if errorlevel 1 goto scan_stopped
+goto finish
+
+:deep
+echo.
+echo Starting a DEEP real scan + camera checks + dashboard...
+echo Open this address in your browser: http://127.0.0.1:8765/
+echo Press Ctrl+C in this window to stop.
+echo.
+"%VENV_PY%" -m absearch --local-subnet --yes --fast --deep --camera-ports --web
+if errorlevel 1 goto scan_stopped
+goto finish
+
+:finish
 echo.
 echo AB Search stopped normally.
 pause
+endlocal
+exit /b 0
+
+:done
 endlocal
 exit /b 0
 

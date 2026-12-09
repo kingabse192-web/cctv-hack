@@ -91,7 +91,7 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 - authorization prompt accepts **`i have permission`**
 - router output shows real IP/MAC/hostname/vendor + open ports where resolved
 - router web page opens only for **manual** login; no credentials are sent/tested
-- `TRY_ROUTER.bat` / `TRY_ROUTER.sh`
+- Router scan is built into `TRY_ME.bat` / `TRY_ME.sh` (`TRY_ME.bat router`, `TRY_ME.sh router`, or menu choice **2**); no separate `TRY_ROUTER` launcher
 - `--fast` real scan on this machine: **~35.9 s normal → ~3.7 s fast**;
   shorter discovery retries/timeouts, essential ports, no Bluetooth; results
   still come only from real probes
