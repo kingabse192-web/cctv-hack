@@ -60,6 +60,8 @@ class Device:
     is_gateway: bool = False
     # Passive/active discovery evidence (mDNS, SSDP, ONVIF) as short strings.
     hints: list[str] = field(default_factory=list)
+    # Additional real evidence keyed by discovery protocol / field.
+    details: dict[str, object] = field(default_factory=dict)
     # Filled in by report.build_report() after risk assessment and diffing.
     risk: dict[str, Any] = field(default_factory=dict)
     diff: dict[str, Any] = field(default_factory=dict)

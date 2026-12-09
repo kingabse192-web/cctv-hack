@@ -49,6 +49,46 @@ def test_parse_onvif_response_skips_anonymous_address():
     assert hint.details["vendor"] == "Hikvision"
 
 
+def test_fetch_upnp_description_reads_local_xml_only():
+    from absearch.discovery import fetch_upnp_description
+
+    xml = b"""<root xmlns="urn:schemas-upnp-org:device-1-0"><device>
+    <friendlyName>My Router</friendlyName><manufacturer>Huawei</manufacturer>
+    <modelName>HG8245</modelName><modelNumber>1.0</modelNumber>
+    <serialNumber>123</serialNumber></device></root>"""
+
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class RealHandler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Type", "text/xml")
+            self.send_header("Content-Length", str(len(xml)))
+            self.end_headers()
+            self.wfile.write(xml)
+
+        def log_message(self, fmt: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RealHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        found = fetch_upnp_description(f"http://127.0.0.1:{port}/root.xml", "127.0.0.1", timeout=1)
+        assert found["friendly_name"] == "My Router"
+        assert found["manufacturer"] == "Huawei"
+        assert found["model_name"] == "HG8245"
+        assert found["model_number"] == "1.0"
+        assert found["serial_number"] == "123"
+        assert fetch_upnp_description("http://example.com/root.xml", "127.0.0.1") == {}
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_netbios_name_round_trip():
     encoded = _netbios_encode("DESKTOP-ABC")
     header = struct.pack("!HHHHHH", 0, 0, 1, 0, 0, 0)

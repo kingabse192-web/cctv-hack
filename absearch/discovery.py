@@ -12,13 +12,17 @@ only used in ``--deep`` mode on networks the operator has authorized.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import socket
 import struct
 import time
+import urllib.request
 import uuid
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 MDNS_GROUP = "224.0.0.251"
 SSDP_GROUP = "239.255.255.250"
@@ -408,6 +412,66 @@ def netbios_probe(timeout: float = 2.5) -> list[DiscoveryHint]:
         return hints
     finally:
         sock.close()
+
+
+def fetch_upnp_description(location: str, ip: str, timeout: float = 1.5) -> dict[str, str]:
+    """Read a local UPnP description XML file. No auth or external URLs."""
+
+    if not location:
+        return {}
+    try:
+        parsed = urlparse(location)
+        if parsed.scheme != "http" or not parsed.hostname:
+            return {}
+        # Only read descriptions served by the device itself.
+        if parsed.hostname != ip:
+            return {}
+        try:
+            address = ipaddress.ip_address(parsed.hostname)
+            if not address.is_private:
+                return {}
+        except ValueError:
+            return {}
+        request = urllib.request.Request(location, headers={"User-Agent": "absearch"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - validated local URL
+            content_type = response.headers.get("Content-Type", "")
+            if content_type and not any(token in content_type.lower() for token in ("xml", "text", "octet-stream")):
+                return {}
+            body = response.read(65536)
+    except Exception:
+        return {}
+
+    try:
+        root = ET.fromstring(body.decode("utf-8", errors="replace"))
+    except ET.ParseError:
+        return {}
+
+    wanted = {
+        "friendlyname": "friendly_name",
+        "manufacturer": "manufacturer",
+        "manufacturerurl": "manufacturer_url",
+        "modelname": "model_name",
+        "modelnumber": "model_number",
+        "modeldescription": "model_description",
+        "modelurl": "model_url",
+        "serialnumber": "serial_number",
+        "udn": "udn",
+        "devicetype": "device_type",
+        "presentationurl": "presentation_url",
+        "softwareversion": "software_version",
+        "firmwareversion": "firmware_version",
+        "os": "os",
+    }
+    found: dict[str, str] = {}
+    for element in root.iter():
+        tag = element.tag.split("}")[-1].lower()
+        output_key = wanted.get(tag)
+        if not output_key or not element.text:
+            continue
+        value = " ".join(element.text.strip().split())[:300]
+        if value and output_key not in found:
+            found[output_key] = value
+    return found
 
 
 SOURCES = {

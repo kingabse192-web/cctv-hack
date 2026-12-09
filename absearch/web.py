@@ -85,28 +85,37 @@ _STATUS: dict[str, object] = {
 }
 
 
-def _build_argv(config: dict) -> list[str]:
+def _build_argv(config: dict, request_options: dict | None = None) -> list[str]:
+    options = request_options or {}
+    mode = str(options.get("mode") or "fast").lower()
+    router = bool(config.get("router")) or mode == "router"
+    fast = bool(config.get("fast")) or mode in {"fast", "router", "deep", "full", "compare"}
+    deep = bool(config.get("deep")) or mode in {"deep", "router"}
+    full_ports = bool(config.get("full_ports")) or mode == "full"
+    camera_ports = bool(config.get("camera_ports")) or mode == "deep"
+    bluetooth = bool(config.get("bluetooth", True))
+
     argv = [
         "--network", str(config.get("network", "")),
         "--yes", "--no-open", "--no-color", "--quiet",
         "--output", str(config.get("output", "inventory_reports")),
     ]
-    if config.get("fast"):
+    if fast:
         argv.append("--fast")
-    if config.get("router"):
+    if router:
         argv.append("--router")
-    if config.get("full_ports"):
+    if full_ports:
         argv.append("--full-ports")
-    elif config.get("ports"):
+    elif config.get("ports") and mode != "full":
         argv += ["--ports", ",".join(str(port) for port in config["ports"])]
-    if config.get("camera_ports"):
+    if camera_ports:
         argv.append("--camera-ports")
     if config.get("no_ports"):
         argv.append("--no-ports")
     argv.append("--services" if config.get("services", True) else "--no-services")
-    if config.get("deep"):
+    if deep:
         argv += ["--deep", "--discovery-timeout", str(config.get("discovery_timeout", 2.5))]
-    argv.append("--bluetooth" if config.get("bluetooth", True) else "--no-bluetooth")
+    argv.append("--bluetooth" if bluetooth else "--no-bluetooth")
     argv += [
         "--bt-timeout", str(config.get("bt_timeout", 6)),
         "--timeout", str(config.get("timeout", 0.7)),
@@ -117,13 +126,14 @@ def _build_argv(config: dict) -> list[str]:
     return argv
 
 
-def _run_rescan(config: dict, current_dir: Path) -> None:
+def _run_rescan(config: dict, current_dir: Path, request_options: dict | None = None) -> None:
     try:
         from .cli import main
 
-        _STATUS["message"] = "scanning network…"
+        mode = str((request_options or {}).get("mode") or "fast")
+        _STATUS["message"] = f"scanning: {mode}"
         _STATUS["error"] = ""
-        code = main(_build_argv(config))
+        code = main(_build_argv(config, request_options))
         _STATUS["message"] = "scan complete" if code == 0 else f"scan failed (exit {code})"
         try:
             latest = json.loads((Path(config.get("output", ".")) / "latest.json").read_text())
@@ -180,6 +190,34 @@ class ABSearchHandler(SimpleHTTPRequestHandler):
         if _STATUS.get("running"):
             self._send_json({"ok": False, "error": "a scan is already running"}, status=409)
             return
+
+        try:
+            content_length = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            content_length = 0
+        request_options: dict = {}
+        if content_length > 0:
+            try:
+                body = self.rfile.read(min(content_length, 65536))
+                decoded = json.loads(body.decode("utf-8", errors="replace"))
+                if isinstance(decoded, dict):
+                    request_options = decoded
+            except (ValueError, UnicodeError, json.JSONDecodeError):
+                request_options = {}
+
+        permission = str(request_options.get("permission") or "").strip().lower()
+        if permission != "i have permission":
+            self._send_json(
+                {"ok": False, "error": "type 'i have permission' before scanning"},
+                status=403,
+            )
+            return
+
+        mode = str(request_options.get("mode") or "fast").lower()
+        if mode not in {"fast", "router", "deep", "full", "compare"}:
+            mode = "fast"
+        request_options = {"mode": mode}
+
         config_path = Path(self.directory) / "scan-config.json"
         try:
             config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -190,7 +228,11 @@ class ABSearchHandler(SimpleHTTPRequestHandler):
         _STATUS["message"] = "starting…"
         _STATUS["error"] = ""
         _STATUS["last_path"] = ""
-        threading.Thread(target=_run_rescan, args=(config, Path(self.directory)), daemon=True).start()
+        threading.Thread(
+            target=_run_rescan,
+            args=(config, Path(self.directory), request_options),
+            daemon=True,
+        ).start()
         self._send_json({"ok": True, "message": "rescan started"}, status=202)
 
 

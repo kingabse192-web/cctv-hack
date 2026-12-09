@@ -226,13 +226,14 @@ def _http_probe(
                         tls_sock.getpeercert() or {}
                     )
                 tls_sock.sendall(request)
-                raw = tls_sock.recv(1024)
+                raw = tls_sock.recv(4096)
     else:
         with socket.create_connection((host, port), timeout=timeout) as sock:
             sock.settimeout(timeout)
             sock.sendall(request)
-            raw = sock.recv(1024)
+            raw = sock.recv(4096)
     banner = _safe_snippet(raw)
+    metadata.update(_http_header_metadata(raw))
     service = "https" if tls or banner.startswith("HTTP/") and port in _TLS_PORTS else "http"
     if not banner.startswith("HTTP/"):
         service = "https" if tls else SERVICE_BY_PORT.get(port, "http-alt")
@@ -290,6 +291,38 @@ def _rtsp_describe_probe(host: str, port: int, timeout: float) -> dict[str, obje
         "rtsp_unauthenticated": status == 200,
         "rtsp_auth_required": auth_required,
     }
+
+
+def _http_header_metadata(raw: bytes) -> dict[str, str]:
+    """Extract non-sensitive public HTTP response headers."""
+
+    header_blob = raw.split(b"\r\n\r\n", 1)[0].split(b"\n\n", 1)[0].decode("latin-1", errors="replace")
+    lines = header_blob.splitlines()
+    metadata: dict[str, str] = {}
+    if lines:
+        match = re.match(r"HTTP/\d+(?:\.\d+)?\s+(\d{3})(?:\s+(.*))?", lines[0].strip(), re.I)
+        if match:
+            metadata["http_status"] = match.group(1)
+            if match.group(2):
+                metadata["http_status_text"] = match.group(2).strip()[:80]
+    wanted = {
+        "server": "http_server",
+        "content-type": "http_content_type",
+        "x-powered-by": "x_powered_by",
+        "www-authenticate": "www_authenticate",
+        "location": "location",
+        "x-generator": "x_generator",
+        "x-aspnet-version": "x_aspnet_version",
+        "x-version": "x_version",
+    }
+    for line in lines[1:]:
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        output_key = wanted.get(key.strip().lower())
+        if output_key and value.strip():
+            metadata[output_key] = _safe_snippet(value.strip(), limit=120)
+    return metadata
 
 
 def _http_title(host: str, port: int, timeout: float, tls: bool) -> str:

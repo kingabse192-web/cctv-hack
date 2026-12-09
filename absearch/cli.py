@@ -17,7 +17,7 @@ from .banner import _ascii_fallback, print_banner
 from .bluetooth import BluetoothScan, scan_bluetooth
 from .classify import apply_classification, category_slug
 from .credentials import load_credential_store
-from .discovery import discover_hints, hints_by_ip
+from .discovery import discover_hints, fetch_upnp_description, hints_by_ip
 from .history import compare_reports, format_diff, load_baseline
 from .models import Device
 from .net import (
@@ -109,6 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--format", default="json,csv,html", metavar="LIST",
                         help="report formats: json,csv,html (default: all)")
     parser.add_argument("--web", action="store_true", help="serve the dashboard on localhost")
+    parser.add_argument("--web-home", action="store_true",
+                        help="open a ready dashboard without scanning; choose scans inside the web UI")
     parser.add_argument("--web-lan", action="store_true",
                         help="serve read-only dashboard to LAN phones/tablets; rescan stays localhost-only")
     parser.add_argument("--web-port", type=int, default=8765, help="dashboard port (default: 8765)")
@@ -271,7 +273,7 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
         }
 
     grouped_hints: dict[str, list] = {}
-    if args.deep and not router_mode:
+    if args.deep:
         if not args.quiet:
             _say(
                 "Running advanced discovery (mDNS, SSDP, ONVIF, NetBIOS)...",
@@ -282,7 +284,7 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
         # Service-discovery responders can reveal devices that nmap/ARP/ping
         # missed.  Add them before port probing, but stay inside the target.
         for ip, hints in grouped_hints.items():
-            if ip in devices_by_ip or not hints:
+            if router_mode or ip in devices_by_ip or not hints:
                 continue
             try:
                 if ipaddress.ip_address(ip) not in network:
@@ -337,10 +339,14 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
                     except Exception:
                         extra = {}
                     names = extra.get("names", []) if isinstance(extra, dict) else []
+                    if names:
+                        device.details["netbios.names"] = ", ".join(str(name) for name in names)
                     if names and not device.hostname:
                         device.hostname = str(names[0])
                         device.notes.append("real NetBIOS name from nbtstat/nmblookup")
                     extra_mac = str(extra.get("mac", "")) if isinstance(extra, dict) else ""
+                    if extra_mac:
+                        device.details["netbios.mac"] = extra_mac
                     if extra_mac and not device.mac:
                         device.mac = extra_mac
                     if device.mac and not device.vendor:
@@ -361,6 +367,23 @@ def _collect_devices(args, network, gateway, store, console=None) -> list[Device
                 device.hostname = hint.name
             if not device.vendor and hint.details.get("vendor"):
                 device.vendor = clean_vendor(hint.details["vendor"])
+            source = hint.source or hint.service or "discovery"
+            if hint.name:
+                device.details[f"{source}.name"] = hint.name
+            if hint.service:
+                device.details[f"{source}.service"] = hint.service
+            for key, value in (hint.details or {}).items():
+                if value not in ("", None, [], {}):
+                    device.details[f"{source}.{key}"] = value
+            if hint.source == "ssdp":
+                location = (hint.details or {}).get("location", "")
+                upnp = fetch_upnp_description(location, device.ip, timeout=1.5)
+                for key, value in upnp.items():
+                    device.details[f"upnp.{key}"] = value
+                if not device.hostname and upnp.get("friendly_name"):
+                    device.hostname = upnp["friendly_name"]
+                if not device.vendor and upnp.get("manufacturer"):
+                    device.vendor = clean_vendor(upnp["manufacturer"])
         if router_mode and gateway and device.ip == gateway:
             arp_record = arp_table().get(gateway)
             if arp_record:
@@ -506,12 +529,94 @@ def open_management_page(devices: list[Device], store, console=None) -> None:
         _say("Could not open a browser; copy the URL above instead.", console, "yellow")
 
 
+def _start_web_home(args, console=None) -> int:
+    """Open a ready (empty, honest) dashboard; do not scan until UI asks."""
+
+    base = Path(args.output).expanduser()
+    current = base / "current"
+    current.mkdir(parents=True, exist_ok=True)
+
+    network = ""
+    gateway = ""
+    try:
+        detected_network, detected_gateway = _select_network(args, console=None)
+        network = str(detected_network)
+        gateway = detected_gateway or ""
+    except ValueError as exc:
+        if not args.quiet:
+            _say(f"Network detection note: {exc}", console, "yellow")
+
+    extra_paths = [Path(path).expanduser() for path in args.credentials]
+    base_dir = Path(__file__).resolve().parent.parent
+    store = load_credential_store(base_dir=base_dir, extra_paths=extra_paths)
+
+    report = build_report(
+        network=network,
+        interface=args.interface or "",
+        gateway=gateway,
+        devices=[],
+        bluetooth=BluetoothScan(supported=False, error="not scanned yet"),
+        credential_store=store,
+        authorization="awaiting permission in dashboard",
+        mode="live",
+        options={
+            "scan_state": "ready",
+            "fast": True,
+            "deep": False,
+            "router": False,
+            "ports_scanned": [],
+        },
+    )
+    report["meta"]["scan_state"] = "ready"
+    report["meta"]["notice"] = "No scan has run. Choose a scan mode and type i have permission."
+    report["diff"] = None
+
+    write_reports(report, current, formats=("json", "csv", "html"))
+
+    ports = _selected_ports(args)
+    config = {
+        "network": network,
+        "gateway": gateway,
+        "interface": args.interface or "",
+        "full_ports": args.full_ports,
+        "fast": args.fast,
+        "router": False,
+        "ports": ports,
+        "camera_ports": args.camera_ports,
+        "services": args.services,
+        "no_ports": args.no_ports,
+        "deep": args.deep,
+        "discovery_timeout": args.discovery_timeout,
+        "bluetooth": args.bluetooth and not args.fast,
+        "bt_timeout": args.bt_timeout,
+        "timeout": args.timeout,
+        "workers": args.workers,
+        "credentials": args.credentials,
+        "output": str(base),
+        "formats": ["json", "csv", "html"],
+    }
+    (current / "scan-config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+    from .web import serve_report
+
+    serve_report(
+        current,
+        host="0.0.0.0" if args.web_lan else "127.0.0.1",
+        port=args.web_port,
+        open_browser=not args.no_open,
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     console = _console(args.no_color)
     if not args.quiet:
         print_banner(console=console, color=not args.no_color)
+
+    if args.web_home:
+        return _start_web_home(args, console)
 
     if not require_authorization(args.yes, console):
         _say("Authorization not confirmed. Nothing was scanned.", console, "red")
@@ -633,7 +738,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     previous = baseline
-    if previous is None:
+    if previous is None and not args.router:
         # Compare with the most recent earlier scan automatically so the
         # dashboard shows a diff from the second scan onward.
         base = Path(args.output).expanduser()
@@ -666,7 +771,8 @@ def main(argv: list[str] | None = None) -> int:
         if bluetooth.error and first and not args.quiet and args.bluetooth:
             _say(f"Note: {bluetooth.error}", console, "yellow")
 
-        report, output_dir = emit(devices, bluetooth, network, gateway, interface_name, previous)
+        scan_previous = None if args.router else previous
+        report, output_dir = emit(devices, bluetooth, network, gateway, interface_name, scan_previous)
         previous = report
 
         if first and serve_web:

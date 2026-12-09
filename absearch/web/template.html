@@ -397,6 +397,21 @@
   }
   footer strong { color: var(--ink); }
 
+  .scan-panel {
+    margin: 0 28px 18px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .scan-panel-head h2 { margin: 4px 0 6px; font-size: 1.1rem; letter-spacing: -0.02em; }
+  .scan-panel-head p { margin: 0; color: var(--muted); font-size: 0.82rem; }
+  .scan-controls { display: grid; grid-template-columns: minmax(220px, 1.1fr) minmax(220px, 1fr) auto; gap: 12px; align-items: end; margin-top: 15px; }
+  .scan-field { display: grid; gap: 6px; color: var(--muted); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+  .scan-field select, .scan-field input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); color: var(--ink); padding: 10px 12px; font-size: 0.88rem; outline: none; }
+  .scan-field select:focus, .scan-field input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+
   /* Advanced panels -------------------------------------------------- */
   .risk-badge {
     display: inline-flex;
@@ -500,6 +515,8 @@
     .stat .n { font-size: 1.25rem; }
     .stat .l { font-size: 0.66rem; letter-spacing: 0.04em; }
     .toolbar, .result-line, .workspace { padding-left: 14px; padding-right: 14px; }
+    .scan-panel { margin-left: 14px; margin-right: 14px; padding: 15px; }
+    .scan-controls { grid-template-columns: 1fr; }
     .toolbar { gap: 9px; padding-top: 2px; }
     .search { flex-basis: 100%; }
     .search input { padding-left: 38px; }
@@ -560,10 +577,33 @@
   <section class="hero">
     <div>
       <p class="eyebrow">Authorized network inventory</p>
-      <h1><span class="count" id="total-count">0</span> devices found</h1>
+      <h1><span class="count" id="total-count">0</span><span id="heading-suffix"> devices found</span></h1>
       <p class="lede">Local discovery, vendor identification, and safe service checks in one offline report. No password guessing, no login attempts, and no camera streams — every result is meant for a human to review.</p>
     </div>
     <div class="summary" id="summary" aria-label="Device categories"></div>
+  </section>
+
+  <section class="scan-panel" id="scan-panel" aria-label="Choose a scan">
+    <div class="scan-panel-head">
+      <p class="eyebrow">Choose what to check</p>
+      <h2>Run a real scan</h2>
+      <p>Only scan networks and devices you own or are authorized to test. No passwords will be sent.</p>
+    </div>
+    <div class="scan-controls">
+      <label class="scan-field">Scan type
+        <select id="scan-mode">
+          <option value="fast" selected>Fast - find all devices + dashboard</option>
+          <option value="router">Router - scan only router + manual login help</option>
+          <option value="deep">Camera - deep scan + CCTV checks + services</option>
+          <option value="full">Full ports - scan 1-65535 (slower)</option>
+          <option value="compare">Compare - scan + show changes since last scan</option>
+        </select>
+      </label>
+      <label class="scan-field permission-field">Permission
+        <input id="permission-phrase" type="text" autocomplete="off" placeholder="i have permission">
+      </label>
+      <button class="btn btn-primary" id="scan-start" type="button">Run scan</button>
+    </div>
   </section>
 
   <section class="ports-overview" id="ports-overview" aria-label="Most common open ports" hidden>
@@ -739,7 +779,13 @@
   }
 
   function renderMeta() {
-    byId("total-count").textContent = String(summary.total !== undefined ? summary.total : devices.length);
+    const ready = meta.scan_state === "ready";
+    byId("total-count").textContent = ready ? "" : String(summary.total !== undefined ? summary.total : devices.length);
+    const suffix = byId("heading-suffix");
+    if (suffix) suffix.textContent = ready ? "Choose a scan" : " devices found";
+    if (ready) {
+      byId("mode-badge").textContent = "Ready";
+    }
     byId("meta-network").textContent = meta.network || "local network";
     const when = meta.generated_at ? new Date(meta.generated_at) : null;
     byId("meta-time").textContent = when && !isNaN(when.getTime())
@@ -872,6 +918,13 @@
 
   function addEmptyState(host) {
     const empty = make("div", "empty");
+    if (meta.scan_state === "ready") {
+      empty.appendChild(make("h3", null, "No scan run yet"));
+      empty.appendChild(make("p", null,
+        "Choose Fast scan, Router, Camera, Full ports, or Compare above. Type i have permission, then press Run scan."));
+      host.appendChild(empty);
+      return;
+    }
     if (!devices.length) {
       empty.appendChild(make("h3", null, "No devices were discovered"));
       empty.appendChild(make("p", null,
@@ -945,8 +998,9 @@
     listHost.textContent = "";
     tableHost.textContent = "";
     const list = filteredDevices();
-    byId("result-line").textContent = list.length + " of " + devices.length + " devices shown" +
-      (state.view === "table" ? " · table view" : "");
+    byId("result-line").textContent = meta.scan_state === "ready"
+      ? "No scan run - choose a scan type above."
+      : list.length + " of " + devices.length + " devices shown" + (state.view === "table" ? " - table view" : "");
     showElements([listHost], state.view === "cards");
     showElements([tableHost], state.view === "table");
     if (!list.length) {
@@ -1062,6 +1116,23 @@
       const hintList = make("ul", "hint-list");
       device.hints.forEach(function (hint) { hintList.appendChild(make("li", null, hint)); });
       body.appendChild(hintList);
+    }
+
+    const additional = [];
+    Object.keys(device.details || {}).forEach(function (key) {
+      const value = device.details[key];
+      if (value !== "" && value !== null && value !== undefined) additional.push(["device · " + key, value]);
+    });
+    (device.ports || []).forEach(function (port) {
+      const metadata = port.metadata || {};
+      Object.keys(metadata).forEach(function (key) {
+        const value = metadata[key];
+        if (value !== "" && value !== null && value !== undefined) additional.push(["port " + port.port + " · " + key, value]);
+      });
+    });
+    if (additional.length) {
+      body.appendChild(make("div", "section-title", "Additional information"));
+      body.appendChild(kvList(additional));
     }
 
     body.appendChild(make("div", "section-title", "Open ports"));
@@ -1218,18 +1289,32 @@
       })
       .catch(function () { setStatus("Status API unavailable (open the page through --web)."); });
   }
-  byId("rescan").addEventListener("click", function () {
-    fetch("/api/rescan", { method: "POST" })
+  function runScan() {
+    const permissionInput = byId("permission-phrase");
+    const permission = (permissionInput.value || "").trim().toLowerCase();
+    if (permission !== "i have permission") {
+      setStatus("Type i have permission first - only scan networks you own or are authorized to test.");
+      permissionInput.focus();
+      return;
+    }
+    const mode = (byId("scan-mode").value || "fast").toLowerCase();
+    fetch("/api/rescan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: mode, permission: permission })
+    })
       .then(function (response) { return response.json(); })
       .then(function (result) {
-        if (!result.ok) throw new Error(result.error || "rescan failed");
-        setStatus("Real scan started — this checks your live network.");
+        if (!result.ok) throw new Error(result.error || "scan failed");
+        setStatus("Real scan started - mode: " + mode + ". No passwords will be sent.");
         pollScanStatus();
       })
       .catch(function (error) {
-        setStatus("Rescan unavailable: " + error.message + " (use --web from the local server).");
+        setStatus("Scan unavailable: " + error.message + " (open through the local server).");
       });
-  });
+  }
+  byId("rescan").addEventListener("click", runScan);
+  byId("scan-start").addEventListener("click", runScan);
   byId("auto-refresh").addEventListener("change", function (event) {
     if (event.target.checked) refreshTimer = setInterval(function () { location.reload(); }, 30000);
     else if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }

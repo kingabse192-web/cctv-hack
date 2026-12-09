@@ -65,7 +65,7 @@ that was not available.
 
 ```bash
 cd cctv
-python -m pytest -q       # 67 checks in this build
+python -m pytest -q       # 71 checks in this build
 python -m compileall -q absearch tests
 ```
 
@@ -74,7 +74,7 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 
 ## Final computer acceptance test
 
-- `python -m pytest -q` → **67 checks passed**
+- `python -m pytest -q` → **71 checks passed**
 - `python -m compileall -q absearch tests` passed
 - `python -m absearch --local-subnet --yes --deep --camera-ports ...` → real scan passed
 - second real scan → automatic **scan diff** passed
@@ -87,6 +87,10 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 - real Edge computer widths **1024 / 1280 / 1440 / 1920** → no page overflow
 - no browser exception/console errors
 - `--no-bluetooth` does not print a “skipped” warning
+- `TRY_ME.bat` / `TRY_ME.sh` open a ready dashboard without scanning
+- inside UI: **Fast / Router / Camera / Full ports / Compare**
+- scan type + `i have permission` + Run scan
+- `POST /api/rescan` verifies permission + safe modes server-side
 - `--router` scans only the real default gateway
 - authorization prompt accepts **`i have permission`**
 - router output shows real IP/MAC/hostname/vendor + open ports where resolved

@@ -153,6 +153,44 @@ def test_open_management_page_opens_only_user_selected_web_url(monkeypatch, caps
     assert "manual login only" in output.lower()
 
 
+def test_web_home_opens_ready_dashboard_without_scanning(tmp_path, monkeypatch):
+    from absearch import net
+    from absearch.cli import _start_web_home
+
+    monkeypatch.setattr(net, "gateway_for_network", lambda *a, **k: "192.0.2.1")
+    monkeypatch.setattr("absearch.cli._select_network", lambda *a, **k: (net.parse_network("192.0.2.0/24"), "192.0.2.1"))
+    monkeypatch.setattr("absearch.cli.discover_hosts", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not scan")))
+    served = []
+    monkeypatch.setattr("absearch.web.serve_report", lambda directory, **kw: served.append((directory, kw)))
+
+    parser = build_parser()
+    args = parser.parse_args([
+        "--web-home", "--local-subnet", "--fast", "--no-bluetooth",
+        "--no-color", "--output", str(tmp_path / "reports"),
+    ])
+    assert _start_web_home(args, None) == 0
+
+    current = tmp_path / "reports" / "current"
+    report = json.loads((current / "report.json").read_text(encoding="utf-8"))
+    assert report["devices"] == []
+    assert report["summary"]["total"] == 0
+    assert report["meta"]["scan_state"] == "ready"
+    assert report["meta"]["network"] == "192.0.2.0/24"
+    assert report["safety"]["credential_attempts"] == 0
+    assert not report["diff"]
+    config = json.loads((current / "scan-config.json").read_text(encoding="utf-8"))
+    assert config["network"] == "192.0.2.0/24"
+    html = (current / "index.html").read_text(encoding="utf-8")
+    assert "Choose what to check" in html
+    assert 'id="scan-mode"' in html
+    assert 'value="router"' in html
+    assert 'value="deep"' in html
+    assert 'value="full"' in html
+    assert "i have permission" in html
+    assert "No scan run yet" in html
+    assert served
+
+
 def test_authorization_refusal_writes_nothing(tmp_path, capsys):
     code = main([
         "--network", "192.0.2.0/24", "--output", str(tmp_path / "reports"),

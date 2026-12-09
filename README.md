@@ -45,9 +45,7 @@ Double-click:
 TRY_ME.bat
 ```
 
-Choose **2. Router**, or run `TRY_ME.bat router`.
-
-It will install/update in a private `.venv`, scan only the router/gateway, show real info + open ports, show credential **reference** for **manual** login, and open the router page. You type any login yourself.
+Choose **Router - scan only router + manual login help** inside the dashboard.
 
 When it asks:
 
@@ -65,7 +63,7 @@ Double-click:
 TRY_ME.bat
 ```
 
-It starts a **fast real scan** of your local subnet and opens the dashboard.
+It opens the dashboard first. Choose **Fast**, **Router**, **Camera**, **Full ports**, or **Compare**, type `i have permission`, and press **Run scan**.
 
 Open:
 
@@ -119,9 +117,7 @@ python -m absearch --local-subnet --fast --web
 Or run the launcher:
 
 ```bash
-bash TRY_ME.sh 2       # router only; or: bash TRY_ME.sh router
-# or
-bash TRY_ME.sh 1       # local network + dashboard
+bash TRY_ME.sh
 ```
 
 Open **http://127.0.0.1:8765/**. Stop with **Ctrl+C**.
@@ -214,14 +210,16 @@ python -m absearch --local-subnet --fast --baseline inventory_reports/scan-OLD/r
 python -m absearch --local-subnet --fast --watch 60
 ```
 
-The router option in **`TRY_ME`** does **not** pass `--yes`; it asks:
+The dashboard starts in a ready state; **nothing is scanned automatically.**
+Every scan mode asks you to type:
 
 ```text
-Type 'i have permission' to continue:
+i have permission
 ```
 
-Answer only if you are authorized. Other scan options print a notice and use
-your explicit run of the launcher as confirmation; `--yes` can skip the prompt.
+Answer only if you own the network/device or are explicitly authorized. No
+passwords are sent, tested, or entered automatically. Credential lists shown in
+the UI are references for **you** to log in manually.
 
 ---
 
