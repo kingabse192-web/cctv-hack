@@ -256,6 +256,7 @@
 
   .result-line { padding: 0 28px 12px; font-size: 0.78rem; color: var(--muted); }
   .scan-status { margin: 0 28px 14px; padding: 9px 12px; border-radius: 8px; background: var(--brand-soft); border-left: 3px solid var(--brand); font-size: 0.8rem; color: var(--ink); }
+  .scan-panel .scan-status { margin: 14px 0 0; }
   .scan-status[hidden] { display: none; }
   .workspace {
     display: grid;
@@ -411,6 +412,16 @@
   .scan-field { display: grid; gap: 6px; color: var(--muted); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
   .scan-field select, .scan-field input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); color: var(--ink); padding: 10px 12px; font-size: 0.88rem; outline: none; }
   .scan-field select:focus, .scan-field input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+
+  .scan-ready .summary,
+  .scan-ready .toolbar,
+  .scan-ready .result-line,
+  .scan-ready .workspace,
+  .scan-ready .ports-overview,
+  .scan-ready .diff-panel { display: none; }
+  .scan-ready .hero { grid-template-columns: minmax(0, 1fr); padding-bottom: 22px; }
+  .scan-ready .scan-panel { max-width: 900px; }
+  .scan-ready .scan-panel-head p { max-width: 60ch; }
 
   /* Advanced panels -------------------------------------------------- */
   .risk-badge {
@@ -586,7 +597,7 @@
   <section class="scan-panel" id="scan-panel" aria-label="Choose a scan">
     <div class="scan-panel-head">
       <p class="eyebrow">Choose what to check</p>
-      <h2>Run a real scan</h2>
+      <h2 id="scan-panel-title">Run a real scan</h2>
       <p>Only scan networks and devices you own or are authorized to test. No passwords will be sent.</p>
     </div>
     <div class="scan-controls">
@@ -604,6 +615,7 @@
       </label>
       <button class="btn btn-primary" id="scan-start" type="button">Run scan</button>
     </div>
+    <p class="scan-status" id="scan-status" hidden aria-live="polite"></p>
   </section>
 
   <section class="ports-overview" id="ports-overview" aria-label="Most common open ports" hidden>
@@ -640,7 +652,6 @@
   </section>
 
   <p class="result-line" id="result-line" aria-live="polite"></p>
-  <p class="scan-status" id="scan-status" hidden aria-live="polite"></p>
 
   <section class="workspace">
     <div class="device-list" id="device-list"></div>
@@ -783,6 +794,16 @@
     byId("total-count").textContent = ready ? "" : String(summary.total !== undefined ? summary.total : devices.length);
     const suffix = byId("heading-suffix");
     if (suffix) suffix.textContent = ready ? "Choose a scan" : " devices found";
+    document.body.classList.toggle("scan-ready", ready);
+    document.body.classList.toggle("has-results", !ready && devices.length > 0);
+    const scanTitle = byId("scan-panel-title");
+    if (scanTitle) scanTitle.textContent = ready ? "Run a real scan" : "Run another scan";
+    const lede = document.querySelector(".hero .lede");
+    if (lede) {
+      lede.textContent = ready
+        ? "Pick Fast, Router, Camera, Full ports, or Compare. Type i have permission, then press Run scan. Nothing has been scanned."
+        : "Review real findings, inspect a device, export JSON/CSV, or run another scan. No passwords are sent or tested.";
+    }
     if (ready) {
       byId("mode-badge").textContent = "Ready";
     }
