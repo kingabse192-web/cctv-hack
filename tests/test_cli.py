@@ -75,13 +75,13 @@ def test_no_bluetooth_omits_intentionally_skipped_note(tmp_path, monkeypatch, ca
     assert "Bluetooth scan skipped" not in output
 
 
-def test_authorization_phrase_is_i_have_permission(monkeypatch):
+def test_scan_authorization_is_separate_from_router_login(monkeypatch):
     from absearch.cli import require_authorization
 
-    monkeypatch.setattr("builtins.input", lambda _prompt="": "i have permission")
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "i am authorized to scan")
     assert require_authorization(False, None) is True
     monkeypatch.setattr("builtins.input", lambda _prompt="": "I HAVE PERMISSION")
-    assert require_authorization(False, None) is True
+    assert require_authorization(False, None) is False
     monkeypatch.setattr("builtins.input", lambda _prompt="": "ok")
     assert require_authorization(False, None) is False
 
@@ -98,12 +98,29 @@ def test_open_router_management_opens_but_never_sends_credentials(monkeypatch, c
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
     from absearch.cli import open_router_management
 
-    open_router_management(router, store, console=None)
+    open_router_management(router, store, console=None, permission_confirmed=True)
     assert opened == ["http://192.0.2.1/"]
     output = capsys.readouterr().out.lower()
     assert "manual" in output
     assert "no password was sent, tested, or entered automatically" in output
     assert "admin" in output
+
+
+def test_open_router_management_requires_i_have_permission(monkeypatch):
+    from absearch.cli import open_router_management
+    from absearch.credentials import CredentialStore
+    from absearch.models import Device
+
+    opened = []
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "i have permission")
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
+    open_router_management(Device(ip="192.0.2.1", web=["http://192.0.2.1/"]), CredentialStore(), None)
+    assert opened == ["http://192.0.2.1/"]
+
+    opened.clear()
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "no")
+    open_router_management(Device(ip="192.0.2.1", web=["http://192.0.2.1/"]), CredentialStore(), None)
+    assert opened == []
 
 
 def test_router_mode_scans_only_gateway(monkeypatch):
@@ -153,6 +170,28 @@ def test_open_management_page_opens_only_user_selected_web_url(monkeypatch, caps
     assert "manual login only" in output.lower()
 
 
+def test_web_home_autoscan_starts_real_fast_scan(tmp_path, monkeypatch):
+    from absearch import net
+    from absearch.cli import _start_web_home
+
+    monkeypatch.setattr("absearch.cli._select_network", lambda *a, **k: (net.parse_network("192.0.2.0/24"), "192.0.2.1"))
+    calls = []
+    monkeypatch.setattr("absearch.web._run_rescan", lambda config, current_dir, request_options=None: calls.append((config, current_dir, request_options)))
+    monkeypatch.setattr("absearch.web.serve_report", lambda directory, **kw: None)
+
+    parser = build_parser()
+    args = parser.parse_args([
+        "--web-home", "--autoscan", "--local-subnet", "--fast", "--no-bluetooth",
+        "--no-color", "--output", str(tmp_path / "reports"),
+    ])
+    assert _start_web_home(args, None) == 0
+    assert len(calls) == 1
+    config, current, request_options = calls[0]
+    assert config["network"] == "192.0.2.0/24"
+    assert request_options == {"mode": "fast"}
+    assert current.name == "current"
+
+
 def test_web_home_opens_ready_dashboard_without_scanning(tmp_path, monkeypatch):
     from absearch import net
     from absearch.cli import _start_web_home
@@ -182,6 +221,14 @@ def test_web_home_opens_ready_dashboard_without_scanning(tmp_path, monkeypatch):
     assert config["network"] == "192.0.2.0/24"
     html = (current / "index.html").read_text(encoding="utf-8")
     assert "Choose what to check" in html
+    assert 'id="feature-menu"' in html
+    assert 'id="feature-tabs"' in html
+    for mode in ("fast", "router", "deep", "full", "compare"):
+        assert f'data-mode="{mode}"' in html
+    for category in ("Router", "Computer", "Phone", "Possible CCTV camera", "Unknown device"):
+        assert f'data-category="{category}"' in html
+    for action in ("identify", "risk", "messages", "export-json", "export-csv", "auto-refresh", "theme"):
+        assert f'data-action="{action}"' in html
     assert 'id="scan-mode"' in html
     assert 'value="router"' in html
     assert 'value="deep"' in html

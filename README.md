@@ -63,7 +63,7 @@ Double-click:
 TRY_ME.bat
 ```
 
-It opens the dashboard first. Choose **Fast**, **Router**, **Camera**, **Full ports**, or **Compare**, type `i have permission`, and press **Run scan**.
+It opens the dashboard first. Choose **Fast**, **Router**, **Camera**, **Full ports**, or **Compare** and press **Run scan**.
 
 Open:
 
@@ -104,14 +104,12 @@ pip install -e .
 
 ```bash
 python -m absearch --router --fast
-# type: i have permission
 ```
 
 4. Scan your whole local `/24` + dashboard:
 
 ```bash
 python -m absearch --local-subnet --fast --web
-# type: i have permission
 ```
 
 Or run the launcher:
@@ -211,21 +209,27 @@ python -m absearch --local-subnet --fast --watch 60
 ```
 
 The dashboard starts in a ready state; **nothing is scanned automatically.**
-Every scan mode asks you to type:
+Choose a scan and press **Run scan** only if you own the network/device or are
+explicitly authorized. No passwords are sent, tested, or entered automatically.
+Credential lists shown in the UI are references for **you** to log in manually.
+
+**`i have permission` is only required for router login help** — opening the
+router's own login page. Choose **Router scan**, inspect the real router,
+then type:
 
 ```text
 i have permission
 ```
 
-Answer only if you own the network/device or are explicitly authorized. No
-passwords are sent, tested, or entered automatically. Credential lists shown in
-the UI are references for **you** to log in manually.
+Only open/use that page if you are authorized. Scan authorization is separate;
+command-line scans that aren't launched with `--yes` ask
+`i am authorized to scan`.
 
 ---
 
-## Connected-dashboard messages
+## Connected-dashboard + LAN-listener messages
 
-AB Search can also send **real messages between people connected to the same local dashboard**.
+AB Search can send **real messages between people connected to the same local dashboard**.
 
 1. Open `TRY_ME.bat` / `TRY_ME.sh`, or run:
    ```bash
@@ -233,14 +237,21 @@ AB Search can also send **real messages between people connected to the same loc
    ```
 2. Open **Messages - connected dashboard users** at the bottom.
 3. Enter your display name, recipient (`all` or a display name), and message.
-4. Type:
-   ```text
-   i have permission
-   ```
-5. Press **Send message**.
+4. Press **Send message**.
 
 - Messages are stored in `inventory_reports/current/messages.json`.
 - Connected clients receive updates automatically.
+- Optional **Send to LAN listeners too**: real local UDP broadcast on port `8766`.
+- LAN sending reaches only other people running:
+  ```cmd
+  TRY_ME.bat listen
+  ```
+  ```bash
+  bash TRY_ME.sh listen
+  # or: python -m absearch --listen-messages
+  ```
+- LAN delivery **is not confirmed**; your Wi‑Fi, firewall, router, or network
+  policy may block broadcast. It does not message every Wi‑Fi user.
 - Sender names are **self-reported, not verified**.
 - HTML/JavaScript in messages is displayed as text, not executed.
 - Message size + rate limits are enforced.

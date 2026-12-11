@@ -65,7 +65,7 @@ that was not available.
 
 ```bash
 cd cctv
-python -m pytest -q       # 73 checks in this build
+python -m pytest -q       # 77 checks in this build
 python -m compileall -q absearch tests
 ```
 
@@ -74,7 +74,7 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 
 ## Final computer acceptance test
 
-- `python -m pytest -q` → **73 checks passed**
+- `python -m pytest -q` → **77 checks passed**
 - `python -m compileall -q absearch tests` passed
 - `python -m absearch --local-subnet --yes --deep --camera-ports ...` → real scan passed
 - second real scan → automatic **scan diff** passed
@@ -87,16 +87,17 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 - real Edge computer widths **1024 / 1280 / 1440 / 1920** → no page overflow
 - no browser exception/console errors
 - `--no-bluetooth` does not print a “skipped” warning
-- `TRY_ME.bat` / `TRY_ME.sh` open a ready dashboard without scanning
+- `TRY_ME.bat` / `TRY_ME.sh` open dashboard + start a real Fast scan
 - inside UI: **Fast / Router / Camera / Full ports / Compare**
-- scan type + `i have permission` + Run scan
-- **connected-dashboard messages**: real `GET/POST /api/messages`, timestamped persistence, sender/recipient, `i have permission`, size + rate limits, self-reported unverified names, XSS-safe `textContent`, explicit **not physical-device messaging**, physical/impersonation rejection tests
-- `POST /api/rescan` verifies permission + safe modes server-side
+- scan type + Run scan
+- **`i have permission` required only for router login help**, not scan or messages
+- **connected-dashboard messages**: real `GET/POST /api/messages`, timestamped persistence, sender/recipient, size + rate limits, self-reported unverified names, XSS-safe `textContent`, explicit **not physical-device messaging**, physical/impersonation rejection tests
+- `POST /api/rescan` accepts safe scan modes; localhost + scan authorization remain enforced
 - `--router` scans only the real default gateway
-- authorization prompt accepts **`i have permission`**
+- scan authorization accepts **`i am authorized to scan`**; router login accepts **`i have permission`**
 - router output shows real IP/MAC/hostname/vendor + open ports where resolved
 - router web page opens only for **manual** login; no credentials are sent/tested
-- Router scan is built into `TRY_ME.bat` / `TRY_ME.sh` (`TRY_ME.bat router`, `TRY_ME.sh router`, or menu choice **2**); no separate `TRY_ROUTER` launcher
+- Router scan is built into `TRY_ME.bat` / `TRY_ME.sh`; no separate `TRY_ROUTER` launcher
 - `--fast` real scan on this machine: **~35.9 s normal → ~3.7 s fast**;
   shorter discovery retries/timeouts, essential ports, no Bluetooth; results
   still come only from real probes

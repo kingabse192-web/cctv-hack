@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -86,7 +87,7 @@ _MESSAGE_RATE_WINDOW_SECONDS = 10.0
 _MESSAGE_RATE_LIMIT = 5
 _MESSAGE_MAX_LENGTH = 1000
 _MESSAGE_HISTORY_LIMIT = 500
-_PERMISSION_PHRASE = "i have permission"
+_MESSAGE_NETWORK_PORT = 8766
 
 
 def _single_line(value: object, limit: int, default: str = "") -> str:
@@ -122,6 +123,7 @@ def _append_message(
     sender: str,
     recipient: str,
     text: str,
+    scope: str = "dashboard",
 ) -> dict:
     message = {
         "id": uuid.uuid4().hex,
@@ -131,6 +133,7 @@ def _append_message(
         "text": text,
         "sender_kind": "dashboard_user",
         "sender_verified": False,
+        "scope": scope,
     }
     with _MESSAGE_LOCK:
         messages = _read_messages(path)
@@ -139,6 +142,52 @@ def _append_message(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(messages, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return message
+
+
+def _lan_broadcast(message: dict, port: int = _MESSAGE_NETWORK_PORT) -> int:
+    """Send one JSON datagram to local UDP listeners. No receipt is implied."""
+
+    payload = json.dumps(message, ensure_ascii=False).encode("utf-8")[:8192]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            return int(sock.sendto(payload, ("255.255.255.255", port)))
+    except OSError:
+        return 0
+
+
+def _listen_network_messages(port: int = _MESSAGE_NETWORK_PORT) -> None:
+    """Listen for AB Search LAN messages; does not control any device."""
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("", port))
+    print(f"AB Search LAN message listener on UDP port {port}")
+    print("Only messages from users running AB Search are shown. Press Ctrl+C to stop.")
+    try:
+        while True:
+            raw, address = sock.recvfrom(8192)
+            if len(raw) > _MESSAGE_MAX_LENGTH + 2048:
+                continue
+            try:
+                message = json.loads(raw.decode("utf-8", errors="replace"))
+            except ValueError:
+                continue
+            if not isinstance(message, dict) or message.get("sender_kind") != "dashboard_user":
+                continue
+            sender = _single_line(message.get("sender"), 60, "Connected user")
+            recipient = _single_line(message.get("recipient"), 60, "all")
+            text = str(message.get("text") or message.get("message") or "").replace("\x00", "").strip()[:_MESSAGE_MAX_LENGTH]
+            if not text:
+                continue
+            # Do not emit terminal escape sequences contained in a message.
+            text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+            sender = re.sub(r"[\x00-\x1f\x7f]", " ", sender)
+            print(f"\nFrom: {sender} ({address[0]})  To: {recipient}\n{text}", flush=True)
+    except KeyboardInterrupt:
+        print("\nListener stopped.")
+    finally:
+        sock.close()
 
 
 def _post_json(self: "ABSearchHandler") -> dict:
@@ -241,13 +290,6 @@ class ABSearchHandler(SimpleHTTPRequestHandler):
 
     def _handle_message(self) -> None:
         body = _post_json(self)
-        permission = str(body.get("permission") or "").strip().lower()
-        if permission != _PERMISSION_PHRASE:
-            self._send_json(
-                {"ok": False, "error": f"type '{_PERMISSION_PHRASE}' before sending"},
-                status=403,
-            )
-            return
         if str(body.get("target_type") or "").lower() in {"device", "connected_device", "physical_device"}:
             self._send_json(
                 {"ok": False, "error": "physical device messaging needs a supported authorized API; this feature is dashboard-to-dashboard"},
@@ -273,9 +315,25 @@ class ABSearchHandler(SimpleHTTPRequestHandler):
             return
         sender = _single_line(body.get("sender") or body.get("sender_name"), 60, "Connected user")
         recipient = _single_line(body.get("recipient"), 60, "all")
+        network_requested = bool(body.get("network") or body.get("wifi") or body.get("lan"))
+        scope = "network" if network_requested else "dashboard"
         message_path = Path(self.directory) / "messages.json"
-        message = _append_message(message_path, sender=sender, recipient=recipient, text=message_text)
-        self._send_json({"ok": True, "message": message}, status=201)
+        message = _append_message(
+            message_path, sender=sender, recipient=recipient, text=message_text, scope=scope
+        )
+        network_result = None
+        if network_requested:
+            bytes_accepted = _lan_broadcast(message)
+            network_result = {
+                "requested": True,
+                "bytes_accepted": bytes_accepted,
+                "attempted": bytes_accepted > 0,
+                "note": "local UDP broadcast attempted; receipt is not confirmed; only AB Search listener apps receive it",
+            }
+        self._send_json(
+            {"ok": True, "message": message, "network": network_result},
+            status=201,
+        )
 
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
@@ -331,14 +389,6 @@ class ABSearchHandler(SimpleHTTPRequestHandler):
             except (ValueError, UnicodeError, json.JSONDecodeError):
                 request_options = {}
 
-        permission = str(request_options.get("permission") or "").strip().lower()
-        if permission != "i have permission":
-            self._send_json(
-                {"ok": False, "error": "type 'i have permission' before scanning"},
-                status=403,
-            )
-            return
-
         mode = str(request_options.get("mode") or "fast").lower()
         if mode not in {"fast", "router", "deep", "full", "compare"}:
             mode = "fast"
@@ -384,7 +434,7 @@ def serve_report(
                 print(f"  http://{ip}:{actual_port}/")
         else:
             print("AB Search LAN mode: find this computer's IP and open http://<computer-ip>:" + str(actual_port) + "/ on your phone")
-        print("(scan read-only from other devices; rescan localhost-only; messages require permission; press Ctrl+C to stop)")
+        print("(scan read-only from other devices; rescan localhost-only; dashboard messages available; press Ctrl+C to stop)")
         if _is_wsl():
             print("WSL note: if a phone can't connect, WSL2 NAT needs a one-time Windows bridge.")
             repo = Path(__file__).resolve().parent.parent

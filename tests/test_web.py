@@ -84,7 +84,7 @@ def test_rescan_endpoint_starts_real_scan(tmp_path):
         thread.join(timeout=2)
 
 
-def test_rescan_endpoint_rejects_missing_permission(tmp_path):
+def test_rescan_does_not_require_i_have_permission(tmp_path):
     report_dir = tmp_path / "current"
     report_dir.mkdir()
     (report_dir / "report.json").write_text('{"devices": []}', encoding="utf-8")
@@ -97,32 +97,57 @@ def test_rescan_endpoint_rejects_missing_permission(tmp_path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     _STATUS["running"] = False
+    calls = []
     try:
-        payload = json.dumps({"mode": "fast", "permission": "no"}).encode("utf-8")
-        import urllib.error
+        payload = json.dumps({"mode": "fast"}).encode("utf-8")
         import urllib.request
 
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{server.server_address[1]}/api/rescan",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            urllib.request.urlopen(request, timeout=5)
-        except urllib.error.HTTPError as exc:
-            assert exc.code == 403
-            body = json.loads(exc.read())
-            assert "i have permission" in body["error"]
-        else:
-            raise AssertionError("expected permission refusal")
+        with patch.object(cli, "main", side_effect=lambda argv: calls.append(argv) or 0):
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{server.server_address[1]}/api/rescan",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=5) as response:
+                assert response.status == 202
+            deadline = time.monotonic() + 5
+            while _STATUS.get("running") and time.monotonic() < deadline:
+                time.sleep(0.05)
+        assert calls
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
 
 
-def test_dashboard_messages_require_permission_and_persist_without_html_injection(tmp_path):
+def test_lan_broadcast_reaches_real_udp_listener():
+    import socket as socket_module
+    from absearch.web import _lan_broadcast
+
+    receiver = socket_module.socket(socket_module.AF_INET, socket_module.SOCK_DGRAM)
+    receiver.setsockopt(socket_module.SOL_SOCKET, socket_module.SO_REUSEADDR, 1)
+    receiver.bind(("", 0))
+    receiver.settimeout(3)
+    port = receiver.getsockname()[1]
+    message = {
+        "id": "test",
+        "sender": "Client A",
+        "recipient": "all",
+        "text": "hello LAN",
+        "sender_kind": "dashboard_user",
+    }
+    try:
+        accepted = _lan_broadcast(message, port=port)
+        raw, _ = receiver.recvfrom(8192)
+        received = json.loads(raw.decode("utf-8"))
+        assert accepted > 0
+        assert received == message
+    finally:
+        receiver.close()
+
+
+def test_dashboard_messages_persist_without_html_injection(tmp_path):
     report_dir = tmp_path / "current"
     report_dir.mkdir()
     (report_dir / "report.json").write_text('{"devices": []}', encoding="utf-8")
@@ -146,13 +171,6 @@ def test_dashboard_messages_require_permission_and_persist_without_html_injectio
             )
             return urllib.request.urlopen(request, timeout=5)
 
-        try:
-            post({"message": "hello", "permission": "no"})
-        except urllib.error.HTTPError as exc:
-            assert exc.code == 403
-        else:
-            raise AssertionError("expected permission refusal")
-
         dangerous = "<img src=x onerror=alert(1)>"
         payload = {
             "sender": "Absalew",
@@ -160,7 +178,6 @@ def test_dashboard_messages_require_permission_and_persist_without_html_injectio
             "target_type": "dashboard",
             "recipient": "all",
             "message": dangerous,
-            "permission": "i have permission",
         }
         with post(payload) as response:
             body = json.loads(response.read())
@@ -183,6 +200,40 @@ def test_dashboard_messages_require_permission_and_persist_without_html_injectio
         thread.join(timeout=2)
 
 
+def test_dashboard_message_can_request_lan_broadcast_without_claiming_delivery(tmp_path):
+    report_dir = tmp_path / "current"
+    report_dir.mkdir()
+    (report_dir / "report.json").write_text('{"devices": []}', encoding="utf-8")
+    server = serve_report(report_dir, port=0, open_browser=False, block=False)
+    import threading
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        import urllib.request
+
+        payload = json.dumps({
+            "sender": "A", "recipient": "all", "message": "hello",
+            "sender_kind": "dashboard_user", "network": True,
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.server_address[1]}/api/messages",
+            data=payload, headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with patch("absearch.web._lan_broadcast", return_value=123) as broadcast:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                body = json.loads(response.read())
+        assert response.status == 201
+        assert broadcast.call_count == 1
+        assert body["network"]["attempted"] is True
+        assert body["network"]["bytes_accepted"] == 123
+        assert "receipt is not confirmed" in body["network"]["note"]
+        assert body["message"]["scope"] == "network"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_dashboard_messages_reject_physical_device_and_impersonation(tmp_path):
     report_dir = tmp_path / "current"
     report_dir.mkdir()
@@ -196,7 +247,7 @@ def test_dashboard_messages_reject_physical_device_and_impersonation(tmp_path):
         import urllib.request
 
         endpoint = f"http://127.0.0.1:{server.server_address[1]}/api/messages"
-        base = {"message": "hello", "permission": "i have permission", "sender": "user", "recipient": "all"}
+        base = {"message": "hello", "sender": "user", "recipient": "all"}
         for override, expected in (
             ({"target_type": "connected_device"}, 400),
             ({"sender_kind": "router"}, 400),

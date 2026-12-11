@@ -29,6 +29,9 @@ echo Installing/updating AB Search...
 "%VENV_PY%" -m pip install -e . --quiet
 if errorlevel 1 goto error
 
+if /i "%~1"=="message" goto message_lan
+if /i "%~1"=="listen" goto listen_messages
+
 rem Nmap is recommended, but ARP/ping fallback discovery can still work.
 where nmap.exe >nul 2>nul
 if errorlevel 1 (
@@ -39,18 +42,44 @@ if errorlevel 1 (
 
 echo.
 echo Opening AB Search dashboard...
-echo Choose scan type inside the UI. No scan runs until you type:
-echo   i have permission
+echo Choose scan type inside the UI.
 echo.
 echo Only scan networks and devices you own or are authorized to test.
 echo No passwords are sent, tested, or entered automatically.
 echo.
+echo Starting a real Fast scan, then listing + identifying connected devices...
+echo.
 
-"%VENV_PY%" -m absearch --web-home --local-subnet --fast --no-bluetooth --no-color --output inventory_reports
+"%VENV_PY%" -m absearch --web-home --autoscan --local-subnet --fast --no-bluetooth --no-color --output inventory_reports
 if errorlevel 1 goto error
 
 echo.
 echo AB Search stopped.
+pause
+endlocal
+exit /b 0
+
+:message_lan
+echo.
+echo AB Search shared messages on this Wi-Fi/LAN.
+echo Others on the same network can open the printed URL and read/send messages.
+echo Only share on a trusted authorized network; no passwords are used.
+echo This does not control any physical device. Press Ctrl+C to stop.
+echo.
+"%VENV_PY%" -m absearch --web-home --web-lan --no-bluetooth --no-color --output inventory_reports
+if errorlevel 1 goto error
+pause
+endlocal
+exit /b 0
+
+:listen_messages
+echo.
+echo AB Search LAN message listener.
+echo Only messages from other AB Search users on this Wi-Fi/LAN are shown.
+echo This does not control any physical device. Press Ctrl+C to stop.
+echo.
+"%VENV_PY%" -m absearch --listen-messages
+if errorlevel 1 goto error
 pause
 endlocal
 exit /b 0

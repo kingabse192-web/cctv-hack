@@ -357,6 +357,8 @@
   td.mono { font-family: var(--mono); }
   tr:last-child td { border-bottom: none; }
   .links { display: flex; flex-wrap: wrap; gap: 8px; }
+  .router-login { display: grid; gap: 10px; margin-bottom: 12px; }
+  .router-login-controls { margin-top: 0; grid-template-columns: minmax(180px, 1fr) auto; }
   .warning {
     background: var(--brand-soft);
     border-left: 3px solid var(--brand);
@@ -397,6 +399,17 @@
     font-size: 0.76rem;
   }
   footer strong { color: var(--ink); }
+
+  .feature-menu { margin: 0 28px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+  .feature-menu > summary { padding: 14px 18px; cursor: pointer; font-size: 0.86rem; font-weight: 800; letter-spacing: 0.01em; }
+  .feature-menu[open] > summary { border-bottom: 1px solid var(--line); }
+  .feature-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; padding: 16px 18px 18px; }
+  .feature-group { min-width: 0; }
+  .feature-group h3 { margin: 0 0 9px; color: var(--muted); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.14em; }
+  .feature-tabs { display: flex; flex-wrap: wrap; gap: 7px; }
+  .feature-tab { border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); border-radius: 999px; padding: 7px 10px; font-size: 0.76rem; font-weight: 600; transition: border-color 120ms ease, color 120ms ease, background 120ms ease; }
+  .feature-tab:hover { color: var(--ink); border-color: var(--muted); }
+  .feature-tab[aria-selected="true"], .feature-tab.active { color: var(--bg); background: var(--ink); border-color: var(--ink); }
 
   .scan-panel {
     margin: 0 28px 18px;
@@ -500,9 +513,9 @@
   .message-form input, .message-form textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); padding: 10px 12px; font-size: 0.88rem; outline: none; }
   .message-form textarea { resize: vertical; min-height: 86px; }
   .message-form input:focus, .message-form textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
-  .message-form .message-body, .message-form .message-permission, .message-form button { grid-column: span 1; }
+  .message-form .message-body, .message-form button { grid-column: span 1; }
   .message-form .message-body { grid-column: 1 / -1; }
-  .message-form .message-permission { grid-column: 1; }
+  .message-form .message-network { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-weight: 600; }
   .message-form button { align-self: end; }
   .message-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
   .message { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 11px 12px; }
@@ -545,6 +558,8 @@
     .toolbar, .result-line, .workspace { padding-left: 14px; padding-right: 14px; }
     .scan-panel { margin-left: 14px; margin-right: 14px; padding: 15px; }
     .scan-controls { grid-template-columns: 1fr; }
+    .feature-menu { margin-left: 14px; margin-right: 14px; }
+    .feature-groups { grid-template-columns: 1fr; }
     .message-panel { margin-left: 14px; margin-right: 14px; }
     .message-form { grid-template-columns: 1fr; }
     .message-form > * { grid-column: 1 / -1; }
@@ -614,6 +629,44 @@
     <div class="summary" id="summary" aria-label="Device categories"></div>
   </section>
 
+  <details class="feature-menu" id="feature-menu">
+    <summary>Features</summary>
+    <div class="feature-groups">
+      <div class="feature-group">
+        <h3>Scan</h3>
+        <nav class="feature-tabs" id="feature-tabs" aria-label="Scan features">
+          <button class="feature-tab" type="button" data-mode="fast" aria-selected="true">Fast scan</button>
+          <button class="feature-tab" type="button" data-mode="router">Router scan</button>
+          <button class="feature-tab" type="button" data-mode="deep">Camera / CCTV</button>
+          <button class="feature-tab" type="button" data-mode="full">Open ports - full</button>
+          <button class="feature-tab" type="button" data-mode="compare">Scan comparison</button>
+        </nav>
+      </div>
+      <div class="feature-group">
+        <h3>Find device type</h3>
+        <nav class="feature-tabs" aria-label="Device type filters">
+          <button class="feature-tab" type="button" data-category="Router">Router</button>
+          <button class="feature-tab" type="button" data-category="Computer">Computer</button>
+          <button class="feature-tab" type="button" data-category="Phone">Phone</button>
+          <button class="feature-tab" type="button" data-category="Possible CCTV camera">Possible CCTV camera</button>
+          <button class="feature-tab" type="button" data-category="Unknown device">Unknown device</button>
+        </nav>
+      </div>
+      <div class="feature-group">
+        <h3>More tools</h3>
+        <nav class="feature-tabs" aria-label="Other features">
+          <button class="feature-tab" type="button" data-action="identify">Identify devices</button>
+          <button class="feature-tab" type="button" data-action="risk">Risk warnings</button>
+          <button class="feature-tab" type="button" data-action="messages">Send message</button>
+          <button class="feature-tab" type="button" data-action="export-json">Export JSON</button>
+          <button class="feature-tab" type="button" data-action="export-csv">Export CSV</button>
+          <button class="feature-tab" type="button" data-action="auto-refresh">Auto-refresh</button>
+          <button class="feature-tab" type="button" data-action="theme">Theme</button>
+        </nav>
+      </div>
+    </div>
+  </details>
+
   <section class="scan-panel" id="scan-panel" aria-label="Choose a scan">
     <div class="scan-panel-head">
       <p class="eyebrow">Choose what to check</p>
@@ -629,9 +682,6 @@
           <option value="full">Full ports - scan 1-65535 (slower)</option>
           <option value="compare">Compare - scan + show changes since last scan</option>
         </select>
-      </label>
-      <label class="scan-field permission-field">Permission
-        <input id="permission-phrase" type="text" autocomplete="off" placeholder="i have permission">
       </label>
       <button class="btn btn-primary" id="scan-start" type="button">Run scan</button>
     </div>
@@ -680,14 +730,14 @@
   </section>
 
   <details class="disclosure message-panel" id="message-panel" open>
-    <summary>Messages - connected dashboard users</summary>
+    <summary>Messages - connected dashboard users + same Wi-Fi/LAN</summary>
     <div class="content">
-      <p class="message-help">Send real messages between people connected to this local dashboard. This does <strong>not</strong> message physical devices. Names are self-reported; no passwords are used.</p>
+      <p class="message-help">Send real messages to connected dashboard users. On the same Wi-Fi/LAN, either share this AB Search server with <strong>web-lan</strong> or enable LAN broadcast for people running AB Search's listener. It does <strong>not</strong> message arbitrary physical devices. Names are self-reported; no passwords are used.</p>
       <form id="message-form" class="message-form">
         <label>Your name<input id="message-sender" type="text" maxlength="60" autocomplete="name" placeholder="Connected user"></label>
         <label>To<input id="message-recipient" type="text" maxlength="60" value="all" placeholder="all"></label>
         <label class="message-body">Message<textarea id="message-text" maxlength="1000" rows="3" required placeholder="Write a message..."></textarea></label>
-        <label class="message-permission">Permission<input id="message-permission" type="text" autocomplete="off" placeholder="i have permission"></label>
+        <label class="toggle message-network">Send to LAN listeners too<input type="checkbox" id="message-network"></label>
         <button class="btn btn-primary" id="message-send" type="submit">Send message</button>
       </form>
       <p class="scan-status" id="message-status" hidden aria-live="polite"></p>
@@ -837,7 +887,7 @@
     const lede = document.querySelector(".hero .lede");
     if (lede) {
       lede.textContent = ready
-        ? "Pick Fast, Router, Camera, Full ports, or Compare. Type i have permission, then press Run scan. Nothing has been scanned."
+        ? "Pick Fast, Router, Camera, Full ports, or Compare and press Run scan. Nothing has been scanned."
         : "Review real findings, inspect a device, export JSON/CSV, or run another scan. No passwords are sent or tested.";
     }
     if (ready) {
@@ -978,7 +1028,7 @@
     if (meta.scan_state === "ready") {
       empty.appendChild(make("h3", null, "No scan run yet"));
       empty.appendChild(make("p", null,
-        "Choose Fast scan, Router, Camera, Full ports, or Compare above. Type i have permission, then press Run scan."));
+        "Choose Fast scan, Router, Camera, Full ports, or Compare above, then press Run scan."));
       host.appendChild(empty);
       return;
     }
@@ -1105,6 +1155,41 @@
     return dl;
   }
 
+  function renderRouterLogin(webLinks) {
+    const section = make("div", "router-login");
+    section.appendChild(make("div", "warning",
+      "Open your router's own login page and type credentials yourself. AB Search never sends, tests, or guesses passwords."));
+    const permission = make("input", "router-permission");
+    permission.type = "text";
+    permission.autocomplete = "off";
+    permission.placeholder = "i have permission";
+    permission.setAttribute("aria-label", "i have permission");
+    const button = make("button", "btn btn-primary btn-sm", "Open router login page");
+    button.type = "button";
+    button.addEventListener("click", function () {
+      const value = (permission.value || "").trim().toLowerCase();
+      if (value !== "i have permission") {
+        setStatus("Type i have permission first - only open router login if authorized.");
+        permission.focus();
+        return;
+      }
+      window.open(webLinks[0], "_blank", "noopener,noreferrer");
+      setStatus("Opened router page. Log in manually; no password was sent.");
+    });
+    const controls = make("div", "scan-controls router-login-controls");
+    const field = make("label", "scan-field", "Permission");
+    field.appendChild(permission);
+    controls.appendChild(field);
+    controls.appendChild(button);
+    section.appendChild(controls);
+    if (webLinks.length > 1) {
+      const extras = make("div", "links");
+      webLinks.slice(1, 3).forEach(function (url) { extras.appendChild(copyButton(url, "Copy extra login URL")); });
+      section.appendChild(extras);
+    }
+    return section;
+  }
+
   function renderDetail(device) {
     const host = byId("detail");
     host.textContent = "";
@@ -1225,13 +1310,21 @@
     if (webLinks.length || rtspLinks.length) {
       body.appendChild(make("div", "section-title", "Management & streams"));
       const links = make("div", "links");
-      webLinks.slice(0, 3).forEach(function (url, index) {
-        const anchor = make("a", "btn btn-primary btn-sm", "Open web UI" + (index ? " " + (index + 1) : ""));
-        anchor.href = url; anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
-        links.appendChild(anchor);
-      });
-      rtspLinks.forEach(function (url) { links.appendChild(copyButton(url, "Copy RTSP URL")); });
-      body.appendChild(links);
+      if (slugFor(device) === "router" && webLinks.length) {
+        body.appendChild(renderRouterLogin(webLinks));
+      } else {
+        webLinks.slice(0, 3).forEach(function (url, index) {
+          const anchor = make("a", "btn btn-primary btn-sm", "Open web UI" + (index ? " " + (index + 1) : ""));
+          anchor.href = url; anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
+          links.appendChild(anchor);
+        });
+        body.appendChild(links);
+      }
+      if (rtspLinks.length) {
+        const rtsp = make("div", "links");
+        rtspLinks.forEach(function (url) { rtsp.appendChild(copyButton(url, "Copy RTSP URL")); });
+        body.appendChild(rtsp);
+      }
     }
 
     const creds = (device.credentials || []);
@@ -1347,18 +1440,11 @@
       .catch(function () { setStatus("Status API unavailable (open the page through --web)."); });
   }
   function runScan() {
-    const permissionInput = byId("permission-phrase");
-    const permission = (permissionInput.value || "").trim().toLowerCase();
-    if (permission !== "i have permission") {
-      setStatus("Type i have permission first - only scan networks you own or are authorized to test.");
-      permissionInput.focus();
-      return;
-    }
     const mode = (byId("scan-mode").value || "fast").toLowerCase();
     fetch("/api/rescan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: mode, permission: permission })
+      body: JSON.stringify({ mode: mode })
     })
       .then(function (response) { return response.json(); })
       .then(function (result) {
@@ -1409,20 +1495,14 @@
     event.preventDefault();
     const messageInput = byId("message-text");
     const message = (messageInput.value || "").trim();
-    const permission = (byId("message-permission").value || "").trim().toLowerCase();
     if (!message) { setMessageStatus("Write a message first."); return; }
-    if (permission !== "i have permission") {
-      setMessageStatus("Type i have permission first.");
-      byId("message-permission").focus();
-      return;
-    }
     const payload = {
       sender: (byId("message-sender").value || "").trim() || "Connected user",
       sender_kind: "dashboard_user",
       target_type: "dashboard",
       recipient: (byId("message-recipient").value || "").trim() || "all",
       message: message,
-      permission: permission
+      network: Boolean(byId("message-network") && byId("message-network").checked)
     };
     try { localStorage.setItem("absearch-message-name", payload.sender); } catch (e) { /* file:// */ }
     fetch("/api/messages", {
@@ -1446,6 +1526,52 @@
   renderMessages([]);
   loadMessages();
   setInterval(loadMessages, 3000);
+
+  function activateFeature(button) {
+    const mode = button.getAttribute("data-mode");
+    const category = button.getAttribute("data-category");
+    const action = button.getAttribute("data-action");
+    if (mode) {
+      const select = byId("scan-mode");
+      select.value = mode;
+      document.querySelectorAll("#feature-tabs .feature-tab").forEach(function (tab) {
+        tab.setAttribute("aria-selected", String(tab === button));
+      });
+      const scanPanel = byId("scan-panel");
+      scanPanel.scrollIntoView({ block: "start" });
+      byId("scan-start").focus();
+      return;
+    }
+    if (category) {
+      state.category = category;
+      state.onlyCameras = category === "Possible CCTV camera";
+      byId("only-cameras").checked = state.onlyCameras;
+      renderSummary(); renderFilters(); renderList();
+      byId("device-list").scrollIntoView({ block: "start" });
+      return;
+    }
+    if (action === "identify") {
+      state.sort = "category"; byId("sort").value = "category"; setView("cards");
+      byId("device-list").scrollIntoView({ block: "start" });
+    } else if (action === "risk") {
+      state.sort = "risk"; byId("sort").value = "risk"; setView("table");
+      byId("device-list").scrollIntoView({ block: "start" });
+    } else if (action === "messages") {
+      const panel = byId("message-panel"); panel.open = true; panel.scrollIntoView({ block: "start" });
+      byId("message-text").focus();
+    } else if (action === "export-json") {
+      const link = document.querySelector('a[download="absearch-report.json"]'); if (link) link.click();
+    } else if (action === "export-csv") {
+      const link = document.querySelector('a[download="absearch-devices.csv"]'); if (link) link.click();
+    } else if (action === "auto-refresh") {
+      const toggle = byId("auto-refresh"); toggle.checked = !toggle.checked; toggle.dispatchEvent(new Event("change"));
+    } else if (action === "theme") {
+      byId("theme-toggle").click();
+    }
+  }
+  document.querySelectorAll(".feature-tabs .feature-tab").forEach(function (button) {
+    button.addEventListener("click", function () { activateFeature(button); });
+  });
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "/" && document.activeElement !== byId("search")) {

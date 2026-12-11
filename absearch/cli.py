@@ -111,8 +111,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--web", action="store_true", help="serve the dashboard on localhost")
     parser.add_argument("--web-home", action="store_true",
                         help="open a ready dashboard without scanning; choose scans inside the web UI")
+    parser.add_argument("--listen-messages", action="store_true",
+                        help="listen for AB Search LAN messages on UDP; no device control")
+    parser.add_argument("--listen-messages-port", type=int, default=8766,
+                        help="LAN message listener UDP port (default: 8766)")
+    parser.add_argument("--autoscan", action="store_true",
+                        help="with --web-home, start a real Fast scan before/while opening the UI")
     parser.add_argument("--web-lan", action="store_true",
-                        help="serve scan read-only dashboard to LAN; rescan stays localhost-only; messages require permission")
+                        help="serve scan read-only dashboard to LAN; rescan stays localhost-only; messages available")
     parser.add_argument("--web-port", type=int, default=8765, help="dashboard port (default: 8765)")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser or management page")
     parser.add_argument("--open", dest="open_page", action="store_true",
@@ -162,10 +168,10 @@ def require_authorization(assume_yes: bool, console=None) -> bool:
     if assume_yes or os.environ.get("AUTHORIZED", "").strip() == "1":
         return True
     try:
-        answer = input("Type 'i have permission' to continue: ").strip().lower()
+        answer = input("Type 'i am authorized to scan' to continue: ").strip().lower()
     except (EOFError, OSError):
         return False
-    return answer in {"i have permission", "i authorize"}
+    return answer in {"i am authorized to scan", "i authorize"}
 
 
 def _select_network(args, console=None):
@@ -473,8 +479,23 @@ def _find_router(devices: list[Device], gateway: str = "") -> Device | None:
     return None
 
 
-def open_router_management(router: Device, store, console=None) -> None:
+def open_router_management(
+    router: Device,
+    store,
+    console=None,
+    permission_confirmed: bool | None = None,
+) -> None:
     """Open router login page; credentials remain for MANUAL entry only."""
+
+    if permission_confirmed is None:
+        try:
+            answer = input("Type 'i have permission' to open router login help: ").strip().lower()
+        except (EOFError, OSError):
+            answer = ""
+        permission_confirmed = answer == "i have permission"
+    if not permission_confirmed:
+        _say("Router login help not opened - type 'i have permission'.", console, "yellow")
+        return
 
     _say(f"\nRouter/gateway: {router.ip}", console, "bold")
     if router.vendor:
@@ -568,7 +589,7 @@ def _start_web_home(args, console=None) -> int:
         },
     )
     report["meta"]["scan_state"] = "ready"
-    report["meta"]["notice"] = "No scan has run. Choose a scan mode and type i have permission."
+    report["meta"]["notice"] = "No scan has run. Choose a scan mode and press Run scan."
     report["diff"] = None
 
     write_reports(report, current, formats=("json", "csv", "html"))
@@ -597,7 +618,12 @@ def _start_web_home(args, console=None) -> int:
     }
     (current / "scan-config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
-    from .web import serve_report
+    from .web import _run_rescan, serve_report
+
+    if getattr(args, "autoscan", False):
+        if not args.quiet:
+            _say("Starting a real Fast scan; devices will be identified by type...", console, "green")
+        _run_rescan(config, current, {"mode": "fast"})
 
     serve_report(
         current,
@@ -614,6 +640,15 @@ def main(argv: list[str] | None = None) -> int:
     console = _console(args.no_color)
     if not args.quiet:
         print_banner(console=console, color=not args.no_color)
+
+    if args.listen_messages:
+        from .web import _listen_network_messages
+
+        if not 1 <= args.listen_messages_port <= 65535:
+            _say("Invalid LAN message listener port.", console, "red")
+            return 2
+        _listen_network_messages(port=args.listen_messages_port)
+        return 0
 
     if args.web_home:
         return _start_web_home(args, console)
