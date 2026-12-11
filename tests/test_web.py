@@ -120,3 +120,102 @@ def test_rescan_endpoint_rejects_missing_permission(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_dashboard_messages_require_permission_and_persist_without_html_injection(tmp_path):
+    report_dir = tmp_path / "current"
+    report_dir.mkdir()
+    (report_dir / "report.json").write_text('{"devices": []}', encoding="utf-8")
+
+    server = serve_report(report_dir, port=0, open_browser=False, block=False)
+    import threading
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        import urllib.error
+        import urllib.request
+
+        endpoint = f"http://127.0.0.1:{server.server_address[1]}/api/messages"
+
+        def post(payload):
+            request = urllib.request.Request(
+                endpoint,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            return urllib.request.urlopen(request, timeout=5)
+
+        try:
+            post({"message": "hello", "permission": "no"})
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 403
+        else:
+            raise AssertionError("expected permission refusal")
+
+        dangerous = "<img src=x onerror=alert(1)>"
+        payload = {
+            "sender": "Absalew",
+            "sender_kind": "dashboard_user",
+            "target_type": "dashboard",
+            "recipient": "all",
+            "message": dangerous,
+            "permission": "i have permission",
+        }
+        with post(payload) as response:
+            body = json.loads(response.read())
+            assert response.status == 201
+            assert body["ok"] is True
+            assert body["message"]["text"] == dangerous
+            assert body["message"]["sender_verified"] is False
+
+        with urllib.request.urlopen(endpoint, timeout=5) as response:
+            listed = json.loads(response.read())["messages"]
+        assert len(listed) == 1
+        assert listed[0]["text"] == dangerous
+
+        stored = json.loads((report_dir / "messages.json").read_text(encoding="utf-8"))
+        assert stored[0]["text"] == dangerous
+        assert "innerHTML" not in Path(__file__).with_name("..").joinpath("absearch").joinpath("web").joinpath("template.html").read_text(encoding="utf-8").split("renderMessages")[1].split("function loadMessages")[0]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_dashboard_messages_reject_physical_device_and_impersonation(tmp_path):
+    report_dir = tmp_path / "current"
+    report_dir.mkdir()
+    (report_dir / "report.json").write_text('{"devices": []}', encoding="utf-8")
+    server = serve_report(report_dir, port=0, open_browser=False, block=False)
+    import threading
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        import urllib.error
+        import urllib.request
+
+        endpoint = f"http://127.0.0.1:{server.server_address[1]}/api/messages"
+        base = {"message": "hello", "permission": "i have permission", "sender": "user", "recipient": "all"}
+        for override, expected in (
+            ({"target_type": "connected_device"}, 400),
+            ({"sender_kind": "router"}, 400),
+            ({"message": "x" * 1001}, 413),
+            ({"message": ""}, 400),
+        ):
+            request = urllib.request.Request(
+                endpoint,
+                data=json.dumps({**base, **override}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(request, timeout=5)
+            except urllib.error.HTTPError as exc:
+                assert exc.code == expected
+            else:
+                raise AssertionError(f"expected {expected}")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

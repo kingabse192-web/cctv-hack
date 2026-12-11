@@ -1,13 +1,16 @@
-"""Local web server with report API; optional read-only LAN mode; rescan stays localhost."""
+"""Local web server; optional scan read-only LAN; rescan localhost; dashboard messages."""
 
 from __future__ import annotations
 
+import datetime as dt
 import ipaddress
 import json
 import os
 import re
 import subprocess
 import threading
+import time
+import uuid
 import webbrowser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -75,6 +78,82 @@ def _lan_ips() -> list[str]:
 def _lan_ip() -> str:
     ips = _lan_ips()
     return ips[0] if ips else ""
+
+
+_MESSAGE_LOCK = threading.RLock()
+_MESSAGE_RATE: dict[str, list[float]] = {}
+_MESSAGE_RATE_WINDOW_SECONDS = 10.0
+_MESSAGE_RATE_LIMIT = 5
+_MESSAGE_MAX_LENGTH = 1000
+_MESSAGE_HISTORY_LIMIT = 500
+_PERMISSION_PHRASE = "i have permission"
+
+
+def _single_line(value: object, limit: int, default: str = "") -> str:
+    text = str(value or "").replace("\x00", "").strip()
+    text = " ".join(text.splitlines())[:limit].strip()
+    return text or default
+
+
+def _read_messages(path: Path) -> list[dict]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [item for item in data if isinstance(item, dict)]
+
+
+def _message_rate_limited(key: str) -> bool:
+    now = time.monotonic()
+    recent = [stamp for stamp in _MESSAGE_RATE.get(key, []) if now - stamp < _MESSAGE_RATE_WINDOW_SECONDS]
+    if len(recent) >= _MESSAGE_RATE_LIMIT:
+        _MESSAGE_RATE[key] = recent
+        return True
+    recent.append(now)
+    _MESSAGE_RATE[key] = recent
+    return False
+
+
+def _append_message(
+    path: Path,
+    *,
+    sender: str,
+    recipient: str,
+    text: str,
+) -> dict:
+    message = {
+        "id": uuid.uuid4().hex,
+        "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "sender": sender,
+        "recipient": recipient,
+        "text": text,
+        "sender_kind": "dashboard_user",
+        "sender_verified": False,
+    }
+    with _MESSAGE_LOCK:
+        messages = _read_messages(path)
+        messages.append(message)
+        messages = messages[-_MESSAGE_HISTORY_LIMIT:]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(messages, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return message
+
+
+def _post_json(self: "ABSearchHandler") -> dict:
+    try:
+        content_length = int(self.headers.get("Content-Length", "0") or 0)
+    except ValueError:
+        content_length = 0
+    if content_length <= 0:
+        return {}
+    try:
+        body = self.rfile.read(min(content_length, 65536))
+        data = json.loads(body.decode("utf-8", errors="replace"))
+        return data if isinstance(data, dict) else {}
+    except (ValueError, UnicodeError):
+        return {}
 
 
 _STATUS: dict[str, object] = {
@@ -160,8 +239,52 @@ class ABSearchHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _handle_message(self) -> None:
+        body = _post_json(self)
+        permission = str(body.get("permission") or "").strip().lower()
+        if permission != _PERMISSION_PHRASE:
+            self._send_json(
+                {"ok": False, "error": f"type '{_PERMISSION_PHRASE}' before sending"},
+                status=403,
+            )
+            return
+        if str(body.get("target_type") or "").lower() in {"device", "connected_device", "physical_device"}:
+            self._send_json(
+                {"ok": False, "error": "physical device messaging needs a supported authorized API; this feature is dashboard-to-dashboard"},
+                status=400,
+            )
+            return
+        if str(body.get("sender_kind") or "").lower() in {"device", "connected_device", "router", "camera", "phone", "computer"}:
+            self._send_json(
+                {"ok": False, "error": "cannot send as a connected device; messages are from dashboard users"},
+                status=400,
+            )
+            return
+        message_text = str(body.get("message") or body.get("text") or "").replace("\x00", "").strip()
+        if not message_text:
+            self._send_json({"ok": False, "error": "message cannot be empty"}, status=400)
+            return
+        if len(message_text) > _MESSAGE_MAX_LENGTH:
+            self._send_json({"ok": False, "error": f"message too long (max {_MESSAGE_MAX_LENGTH} characters)"}, status=413)
+            return
+        client_key = self.client_address[0] if self.client_address else "local"
+        if _message_rate_limited(client_key):
+            self._send_json({"ok": False, "error": "slow down - message rate limit reached"}, status=429)
+            return
+        sender = _single_line(body.get("sender") or body.get("sender_name"), 60, "Connected user")
+        recipient = _single_line(body.get("recipient"), 60, "all")
+        message_path = Path(self.directory) / "messages.json"
+        message = _append_message(message_path, sender=sender, recipient=recipient, text=message_text)
+        self._send_json({"ok": True, "message": message}, status=201)
+
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        if path == "/api/messages":
+            message_path = Path(self.directory) / "messages.json"
+            with _MESSAGE_LOCK:
+                messages = _read_messages(message_path)
+            self._send_json({"messages": messages[-100:]})
+            return
         if path == "/api/status":
             self._send_json(_STATUS)
             return
@@ -178,6 +301,9 @@ class ABSearchHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        if path == "/api/messages":
+            self._handle_message()
+            return
         if path != "/api/rescan":
             self._send_json({"error": "not found"}, status=404)
             return
@@ -258,7 +384,7 @@ def serve_report(
                 print(f"  http://{ip}:{actual_port}/")
         else:
             print("AB Search LAN mode: find this computer's IP and open http://<computer-ip>:" + str(actual_port) + "/ on your phone")
-        print("(read-only from other devices; rescan is restricted to localhost; press Ctrl+C to stop)")
+        print("(scan read-only from other devices; rescan localhost-only; messages require permission; press Ctrl+C to stop)")
         if _is_wsl():
             print("WSL note: if a phone can't connect, WSL2 NAT needs a one-time Windows bridge.")
             repo = Path(__file__).resolve().parent.parent

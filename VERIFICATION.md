@@ -65,7 +65,7 @@ that was not available.
 
 ```bash
 cd cctv
-python -m pytest -q       # 71 checks in this build
+python -m pytest -q       # 73 checks in this build
 python -m compileall -q absearch tests
 ```
 
@@ -74,7 +74,7 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 
 ## Final computer acceptance test
 
-- `python -m pytest -q` → **71 checks passed**
+- `python -m pytest -q` → **73 checks passed**
 - `python -m compileall -q absearch tests` passed
 - `python -m absearch --local-subnet --yes --deep --camera-ports ...` → real scan passed
 - second real scan → automatic **scan diff** passed
@@ -90,6 +90,7 @@ Run `python -m absearch --local-subnet --yes --web` for a real authorized scan;
 - `TRY_ME.bat` / `TRY_ME.sh` open a ready dashboard without scanning
 - inside UI: **Fast / Router / Camera / Full ports / Compare**
 - scan type + `i have permission` + Run scan
+- **connected-dashboard messages**: real `GET/POST /api/messages`, timestamped persistence, sender/recipient, `i have permission`, size + rate limits, self-reported unverified names, XSS-safe `textContent`, explicit **not physical-device messaging**, physical/impersonation rejection tests
 - `POST /api/rescan` verifies permission + safe modes server-side
 - `--router` scans only the real default gateway
 - authorization prompt accepts **`i have permission`**

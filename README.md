@@ -223,6 +223,34 @@ the UI are references for **you** to log in manually.
 
 ---
 
+## Connected-dashboard messages
+
+AB Search can also send **real messages between people connected to the same local dashboard**.
+
+1. Open `TRY_ME.bat` / `TRY_ME.sh`, or run:
+   ```bash
+   python -m absearch --web-home
+   ```
+2. Open **Messages - connected dashboard users** at the bottom.
+3. Enter your display name, recipient (`all` or a display name), and message.
+4. Type:
+   ```text
+   i have permission
+   ```
+5. Press **Send message**.
+
+- Messages are stored in `inventory_reports/current/messages.json`.
+- Connected clients receive updates automatically.
+- Sender names are **self-reported, not verified**.
+- HTML/JavaScript in messages is displayed as text, not executed.
+- Message size + rate limits are enforced.
+- **This does not message arbitrary physical devices.** A router, camera,
+  phone, printer, or computer receives nothing unless separate supported,
+  authorized software/API integration is used.
+- No passwords, camera streams, or device commands are sent.
+
+---
+
 ## Manual login reference files
 
 AB Search reads reference credentials from:

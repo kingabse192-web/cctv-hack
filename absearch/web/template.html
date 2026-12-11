@@ -493,6 +493,23 @@
   .hint-list { margin: 8px 0 0; padding-left: 18px; font: 0.76rem/1.6 var(--mono); color: var(--muted); }
   .meta-details { font: 0.73rem var(--mono); color: var(--muted); }
 
+  .message-panel { margin: 0 28px 34px; }
+  .message-help { color: var(--muted); font-size: 0.82rem; line-height: 1.55; max-width: 70ch; }
+  .message-form { display: grid; grid-template-columns: minmax(150px, .7fr) minmax(120px, .5fr); gap: 12px; margin-top: 14px; }
+  .message-form label { display: grid; gap: 6px; color: var(--muted); font-size: 0.74rem; font-weight: 700; }
+  .message-form input, .message-form textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); padding: 10px 12px; font-size: 0.88rem; outline: none; }
+  .message-form textarea { resize: vertical; min-height: 86px; }
+  .message-form input:focus, .message-form textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+  .message-form .message-body, .message-form .message-permission, .message-form button { grid-column: span 1; }
+  .message-form .message-body { grid-column: 1 / -1; }
+  .message-form .message-permission { grid-column: 1; }
+  .message-form button { align-self: end; }
+  .message-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .message { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 11px 12px; }
+  .message .meta { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 0.72rem; margin-bottom: 5px; }
+  .message .body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.88rem; }
+  .message-empty { color: var(--muted); font-size: 0.8rem; padding: 10px 0; }
+
   @media (max-width: 1040px) {
     .hero { grid-template-columns: 1fr; gap: 26px; padding-top: 34px; }
     .workspace { grid-template-columns: 1fr; }
@@ -528,6 +545,9 @@
     .toolbar, .result-line, .workspace { padding-left: 14px; padding-right: 14px; }
     .scan-panel { margin-left: 14px; margin-right: 14px; padding: 15px; }
     .scan-controls { grid-template-columns: 1fr; }
+    .message-panel { margin-left: 14px; margin-right: 14px; }
+    .message-form { grid-template-columns: 1fr; }
+    .message-form > * { grid-column: 1 / -1; }
     .toolbar { gap: 9px; padding-top: 2px; }
     .search { flex-basis: 100%; }
     .search input { padding-left: 38px; }
@@ -658,6 +678,22 @@
     <div class="device-table" id="device-table" hidden></div>
     <aside class="detail" id="detail" aria-label="Device details"></aside>
   </section>
+
+  <details class="disclosure message-panel" id="message-panel" open>
+    <summary>Messages - connected dashboard users</summary>
+    <div class="content">
+      <p class="message-help">Send real messages between people connected to this local dashboard. This does <strong>not</strong> message physical devices. Names are self-reported; no passwords are used.</p>
+      <form id="message-form" class="message-form">
+        <label>Your name<input id="message-sender" type="text" maxlength="60" autocomplete="name" placeholder="Connected user"></label>
+        <label>To<input id="message-recipient" type="text" maxlength="60" value="all" placeholder="all"></label>
+        <label class="message-body">Message<textarea id="message-text" maxlength="1000" rows="3" required placeholder="Write a message..."></textarea></label>
+        <label class="message-permission">Permission<input id="message-permission" type="text" autocomplete="off" placeholder="i have permission"></label>
+        <button class="btn btn-primary" id="message-send" type="submit">Send message</button>
+      </form>
+      <p class="scan-status" id="message-status" hidden aria-live="polite"></p>
+      <div class="message-list" id="message-list" aria-live="polite"></div>
+    </div>
+  </details>
 </main>
 
 <footer>
@@ -1340,6 +1376,76 @@
     if (event.target.checked) refreshTimer = setInterval(function () { location.reload(); }, 30000);
     else if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
   });
+
+  function setMessageStatus(text) {
+    const node = byId("message-status");
+    node.textContent = text;
+    node.hidden = !text;
+  }
+  function renderMessages(messages) {
+    const host = byId("message-list");
+    host.textContent = "";
+    if (!messages || !messages.length) {
+      host.appendChild(make("div", "message-empty", "No messages yet."));
+      return;
+    }
+    messages.slice().reverse().forEach(function (message) {
+      const item = make("article", "message");
+      const meta = make("div", "meta");
+      meta.appendChild(make("span", null, (message.sender || "Connected user") + " -> " + (message.recipient || "all")));
+      const when = message.timestamp ? new Date(message.timestamp).toLocaleString() : "";
+      meta.appendChild(make("span", null, (when ? when + " - " : "") + "name not verified"));
+      item.appendChild(meta);
+      item.appendChild(make("div", "body", message.text || ""));
+      host.appendChild(item);
+    });
+  }
+  function loadMessages() {
+    fetch("/api/messages").then(function (response) { return response.json(); })
+      .then(function (data) { renderMessages(data.messages || []); })
+      .catch(function () { /* offline file:// cannot use the local API */ });
+  }
+  function sendMessage(event) {
+    event.preventDefault();
+    const messageInput = byId("message-text");
+    const message = (messageInput.value || "").trim();
+    const permission = (byId("message-permission").value || "").trim().toLowerCase();
+    if (!message) { setMessageStatus("Write a message first."); return; }
+    if (permission !== "i have permission") {
+      setMessageStatus("Type i have permission first.");
+      byId("message-permission").focus();
+      return;
+    }
+    const payload = {
+      sender: (byId("message-sender").value || "").trim() || "Connected user",
+      sender_kind: "dashboard_user",
+      target_type: "dashboard",
+      recipient: (byId("message-recipient").value || "").trim() || "all",
+      message: message,
+      permission: permission
+    };
+    try { localStorage.setItem("absearch-message-name", payload.sender); } catch (e) { /* file:// */ }
+    fetch("/api/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (response) { return response.json().then(function (body) { return { status: response.status, body: body }; }); })
+      .then(function (result) {
+        if (!result.body || !result.body.ok) throw new Error((result.body && result.body.error) || "message failed");
+        messageInput.value = "";
+        setMessageStatus("Message sent.");
+        loadMessages();
+      })
+      .catch(function (error) { setMessageStatus("Message failed: " + error.message); });
+  }
+  byId("message-form").addEventListener("submit", sendMessage);
+  try {
+    const savedName = localStorage.getItem("absearch-message-name");
+    if (savedName && !byId("message-sender").value) byId("message-sender").value = savedName;
+  } catch (e) { /* file:// */ }
+  renderMessages([]);
+  loadMessages();
+  setInterval(loadMessages, 3000);
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "/" && document.activeElement !== byId("search")) {

@@ -112,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--web-home", action="store_true",
                         help="open a ready dashboard without scanning; choose scans inside the web UI")
     parser.add_argument("--web-lan", action="store_true",
-                        help="serve read-only dashboard to LAN phones/tablets; rescan stays localhost-only")
+                        help="serve scan read-only dashboard to LAN; rescan stays localhost-only; messages require permission")
     parser.add_argument("--web-port", type=int, default=8765, help="dashboard port (default: 8765)")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser or management page")
     parser.add_argument("--open", dest="open_page", action="store_true",
